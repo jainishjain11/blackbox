@@ -1,0 +1,6 @@
+customer_id,customer_unique_id,customer_zip_code_prefix,customer_city,customer_state
+c001,u001,01046,sao paulo,SP
+c002,u002,13056,campinas,SP
+c003,u003,20040,rio de janeiro,RJ
+c004,u004,30140,belo horizonte,MG
+c005,u001,01046,sao paulo,SP

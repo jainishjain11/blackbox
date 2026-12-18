@@ -1,0 +1,50 @@
+# Project BlackBox - local services.
+#   Warehouse only (default):  docker compose up -d
+#   Warehouse + Metabase:      docker compose --profile bi up -d
+# Configuration is read from `.env` (copy `.env.example`). No credentials live in this file.
+name: blackbox
+
+services:
+  postgres:
+    image: postgres:16
+    container_name: blackbox-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-blackbox}
+      POSTGRES_USER: ${POSTGRES_USER:-blackbox}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (copy .env.example to .env)}
+    ports:
+      # Change POSTGRES_PORT in .env if 5432 is already used by a local PostgreSQL install.
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - blackbox_pgdata:/var/lib/postgresql/data
+      # Init scripts run ONLY the first time the data volume is created.
+      - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-blackbox} -d ${POSTGRES_DB:-blackbox}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # Optional BI layer (Phase 3). Not required for the Phase 1 database foundation.
+  metabase:
+    image: metabase/metabase:${METABASE_IMAGE_TAG:-latest}
+    container_name: blackbox-metabase
+    profiles: ["bi"]
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "${METABASE_PORT:-3000}:3000"
+    environment:
+      # Metabase keeps its own application metadata in a separate database (created by the init script).
+      MB_DB_TYPE: postgres
+      MB_DB_DBNAME: metabase
+      MB_DB_PORT: "5432"
+      MB_DB_USER: ${POSTGRES_USER:-blackbox}
+      MB_DB_PASS: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      MB_DB_HOST: postgres
+
+volumes:
+  blackbox_pgdata:

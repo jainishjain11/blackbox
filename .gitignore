@@ -1,0 +1,44 @@
+# --- Secrets / local config ---
+.env
+.env.*
+!.env.example
+
+# --- Raw data: never commit the Olist dataset ---
+data/raw/*
+!data/raw/olist/
+data/raw/olist/*
+!data/raw/olist/.gitkeep
+data/**/*.csv
+data/**/*.zip
+
+# --- Generated reports (may contain row counts/IDs from the real dataset) ---
+reports/*
+!reports/.gitkeep
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+build/
+dist/
+.pytest_cache/
+.coverage
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+
+# --- Editors / OS ---
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# --- dbt (Phase 2) ---
+dbt/target/
+dbt/dbt_packages/
+dbt/logs/
+
+# --- Test fixtures ARE committed (small, synthetic) ---
+!tests/fixtures/**/*.csv

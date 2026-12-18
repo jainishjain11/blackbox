@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "project-blackbox"
+version = "0.1.0"
+description = "Enterprise revenue leakage intelligence - evidence-led analytics on the public Olist dataset (Phase 1: foundation)."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "pandas>=2.0",
+    "psycopg[binary]>=3.1",
+    "python-dotenv>=1.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.4",
+    "pyyaml>=6.0",
+]
+
+[project.scripts]
+blackbox = "blackbox.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = "-ra"
+markers = [
+    "integration: needs a real PostgreSQL test database (opt-in: BLACKBOX_RUN_INTEGRATION=1)",
+]
