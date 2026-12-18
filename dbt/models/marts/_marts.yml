@@ -1,0 +1,36 @@
+version: 2
+models:
+  - name: mart_order_performance
+    description: "Order grain: fulfilment timing, lifecycle flags, value, reconciliation status, review."
+    columns: [{name: order_id, data_tests: [not_null, unique]}]
+  - name: mart_payment_reconciliation
+    description: "Order grain: observed payment vs item+freight reconciliation."
+    columns:
+      - name: order_id
+        data_tests: [not_null, unique]
+      - name: installments_band
+        data_tests:
+          - accepted_values: {arguments: {values: [none, "1", "2-6", "7-12", "13+"]}}
+  - name: mart_cancellation_analysis
+    data_tests:
+      - unique_combination_of_columns: {arguments: {combination_of_columns: [purchase_month, customer_state]}}
+      - expression_is_true: {arguments: {expression: "n_canceled + n_unavailable <= n_orders"}}
+  - name: mart_seller_performance
+    columns: [{name: seller_id, data_tests: [not_null, unique]}]
+  - name: mart_product_category_performance
+    columns: [{name: category_en, data_tests: [not_null, unique]}]
+  - name: mart_freight_analysis
+    data_tests:
+      - unique_combination_of_columns: {arguments: {combination_of_columns: [seller_state, customer_state, weight_band]}}
+  - name: mart_customer_cohorts
+    data_tests:
+      - unique_combination_of_columns: {arguments: {combination_of_columns: [cohort_month, months_since_first]}}
+      - expression_is_true: {arguments: {expression: "active_customers <= cohort_size and (months_since_first <> 0 or active_customers = cohort_size)"}}
+  - name: mart_olist_exposure_summary
+    description: "Observed exposure (mutually exclusive, additive) and one non-additive ESTIMATE. See model header."
+    columns:
+      - name: exposure_type
+        data_tests: [not_null, unique]
+      - name: additive_group
+        data_tests:
+          - accepted_values: {arguments: {values: [observed_reconciliation, estimate_non_additive]}}

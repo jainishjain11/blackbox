@@ -1,0 +1,75 @@
+version: 2
+models:
+  - name: stg_orders
+    description: "One row per order, typed, with lifecycle flags. Source values are never repaired; contradictions are flagged."
+    columns:
+      - name: order_id
+        data_tests: [not_null, unique]
+      - name: customer_id
+        data_tests:
+          - not_null
+          - relationships: {arguments: {to: ref('stg_customers'), field: customer_id}}
+      - name: order_status
+        data_tests:
+          - accepted_values:
+              arguments: {values: [delivered, shipped, canceled, unavailable, invoiced, processing, created, approved]}
+      - name: purchase_ts
+        data_tests: [not_null]
+  - name: stg_order_items
+    description: "One row per (order_id, order_item_id)."
+    data_tests:
+      - unique_combination_of_columns: {arguments: {combination_of_columns: [order_id, order_item_id]}}
+      - expression_is_true: {arguments: {expression: "price > 0 and freight_value >= 0"}}
+    columns:
+      - name: order_id
+        data_tests:
+          - not_null
+          - relationships: {arguments: {to: ref('stg_orders'), field: order_id}}
+      - name: product_id
+        data_tests:
+          - relationships: {arguments: {to: ref('stg_products'), field: product_id}}
+      - name: seller_id
+        data_tests:
+          - relationships: {arguments: {to: ref('stg_sellers'), field: seller_id}}
+  - name: stg_order_payments
+    description: "One row per (order_id, payment_sequential). Zero-value and 'not_defined' rows are flagged, not dropped."
+    data_tests:
+      - unique_combination_of_columns: {arguments: {combination_of_columns: [order_id, payment_sequential]}}
+      - expression_is_true: {arguments: {expression: "payment_value >= 0"}}
+    columns:
+      - name: order_id
+        data_tests:
+          - not_null
+          - relationships: {arguments: {to: ref('stg_orders'), field: order_id}}
+      - name: payment_type
+        data_tests:
+          - accepted_values: {arguments: {values: [credit_card, boleto, voucher, debit_card, not_defined]}}
+  - name: stg_order_reviews
+    description: "One row per (review_id, order_id). review_id alone is NOT unique (verified)."
+    data_tests:
+      - unique_combination_of_columns: {arguments: {combination_of_columns: [review_id, order_id]}}
+    columns:
+      - name: order_id
+        data_tests:
+          - relationships: {arguments: {to: ref('stg_orders'), field: order_id}}
+      - name: review_score
+        data_tests:
+          - accepted_values: {arguments: {values: [1, 2, 3, 4, 5], quote: false}}
+  - name: stg_customers
+    columns:
+      - name: customer_id
+        data_tests: [not_null, unique]
+  - name: stg_sellers
+    columns:
+      - name: seller_id
+        data_tests: [not_null, unique]
+  - name: stg_products
+    columns:
+      - name: product_id
+        data_tests: [not_null, unique]
+      - name: category_en
+        data_tests: [not_null]
+  - name: stg_product_category_translation
+    columns:
+      - name: product_category_name
+        data_tests: [not_null, unique]

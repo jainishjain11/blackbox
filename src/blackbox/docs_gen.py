@@ -20,10 +20,11 @@ def _esc(text: str) -> str:
 
 
 def render_data_dictionary() -> str:
-    status = ("Verified against the real files." if VERIFIED_AGAINST_REAL_DATA else
-              "**NOT YET VERIFIED against the real files.** Definitions come from the public dataset description "
-              "(" + DATASET_URL + "). Phase 2 must verify types, grains, null patterns and keys on the loaded data and "
-              "record the outcome in the verification log at the end of this file.")
+    if VERIFIED_AGAINST_REAL_DATA:
+        status = ("**Verified on one inspected copy of the files** (not a checksum-verified Kaggle download). Row counts, evidence and the list of "
+                  "corrections are in [docs/data_verification.md](data_verification.md); reproduce with `blackbox verify-data` on your own download.")
+    else:
+        status = ("**NOT YET VERIFIED against the real files.** Definitions come from the public dataset description (" + DATASET_URL + ").")
     out = [GEN_NOTE, "", "# Data dictionary", "",
            f"Source currency: **{SOURCE_CURRENCY}** (Brazilian real). Values are never relabelled as another currency.", "",
            f"Verification status: {status}", "",
@@ -38,10 +39,10 @@ def render_data_dictionary() -> str:
             "violations are WARN; `none` = no key declared.", ""]
     for t in TABLES:
         out += _table_section(t)
-    out += ["## Verification log (to be completed in Phase 2 after loading the real files)", "",
-            "| table | verified on (date) | row count | grain confirmed? | key confirmed? | deviations from this dictionary |",
-            "|---|---|---|---|---|---|"]
-    out += [f"| {t.name} | | | | | |" for t in TABLES]
+    out += ["## Verification", "",
+            "Per-table *Verified observations* above are qualitative facts established by `blackbox verify-data`. "
+            "Counts, percentages and the corrections made to earlier assumptions are in `docs/data_verification.md`. "
+            "Re-run the command after loading a different copy; any REFUTED check means this dictionary must be revisited.", ""]
     return "\n".join(out) + "\n"
 
 
@@ -59,6 +60,10 @@ def _table_section(t: TableSpec) -> list:
                    + (f" ({fk.note})" if fk.note else ""))
     for n in t.notes:
         out.append(f"- Note: {n}")
+    if t.verified_notes:
+        out += ["", "**Verified observations (inspected copy):**", ""]
+        out += [f"- {v}" for v in t.verified_notes]
+        out.append("")
     out += ["", "| column | raw type | target type | required | description |", "|---|---|---|---|---|"]
     for c in t.columns:
         desc = _esc(c.description + (f" *{c.note}*" if c.note else ""))
@@ -68,11 +73,11 @@ def _table_section(t: TableSpec) -> list:
 
 
 def render_er_diagram() -> str:
-    status = ("verified" if VERIFIED_AGAINST_REAL_DATA else "declared from the dataset description and NOT yet verified "
-              "against the real files")
+    status = ("verified on the inspected copy (keys unique, hard references intact; see docs/data_verification.md)" if VERIFIED_AGAINST_REAL_DATA
+              else "declared from the dataset description and NOT yet verified against the real files")
     out = [GEN_NOTE, "", "# Entity-relationship diagram", "",
            f"Keys and relationships below are {status}. After loading the data, run `blackbox quality` "
-           "to test them (primary-key uniqueness, orphan rows, lookup coverage).", "",
+           "to re-test them on your copy (key uniqueness, orphan rows, lookup coverage).", "",
            "```mermaid", "erDiagram"]
     fk_cols = {}
     for t in TABLES:
@@ -103,9 +108,32 @@ def render_er_diagram() -> str:
     return "\n".join(out)
 
 
+def render_investigations_catalog(sql_dir: Path) -> str:
+    """Catalog of the SQL investigations, generated from their structured headers (so it cannot drift from the SQL)."""
+    from blackbox.investigations import discover
+
+    out = [GEN_NOTE.replace("olist_schema.py", "sql/investigations/*.sql headers"), "", "# SQL business investigations", "",
+           "Every investigation states its business question, grain, denominators, assumptions and caveats in a header that "
+           "`blackbox sql run` validates. Evidence class: **observed** = computed from real Olist fields; **estimate** = derived with a "
+           "stated formula and assumptions (never a loss figure); **simulated** = synthetic ledger only (never Olist).", "",
+           "Run all: `python -m blackbox sql run`  |  one: `python -m blackbox sql run --only <id>`  |  results: `reports/investigations/<id>.csv`", ""]
+    area = None
+    for inv in discover(sql_dir):
+        if inv.area != area:
+            area = inv.area
+            out += [f"## {area}", ""]
+        m = inv.meta
+        out += [f"### {inv.id}", "", f"**{m['title']}**  (evidence class: `{m['evidence_class']}`)", "",
+                f"- **Business question:** {m['business_question']}", f"- **Why it matters:** {m['why_it_matters']}",
+                f"- **Grain:** {m['grain']}", f"- **Metrics:** {m['metrics']}", f"- **Denominators:** {m['denominators']}",
+                f"- **Assumptions:** {m['assumptions']}", f"- **Caveats:** {m['caveats']}", f"- **Depends on:** {m['depends_on']}", ""]
+    return "\n".join(out) + "\n"
+
+
 def write_docs(project_root: Path, check: bool = False) -> list:
     """Write the generated docs. With check=True, write nothing and return the stale file names."""
-    targets = {"data_dictionary.md": render_data_dictionary(), "er_diagram.md": render_er_diagram()}
+    targets = {"data_dictionary.md": render_data_dictionary(), "er_diagram.md": render_er_diagram(),
+               "investigations.md": render_investigations_catalog(project_root / "sql" / "investigations")}
     stale = []
     for name, content in targets.items():
         path = project_root / "docs" / name

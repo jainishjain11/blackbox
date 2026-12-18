@@ -4,7 +4,7 @@
 
 Source currency: **BRL** (Brazilian real). Values are never relabelled as another currency.
 
-Verification status: **NOT YET VERIFIED against the real files.** Definitions come from the public dataset description (https://www.kaggle.com/datasets/olistbr/brazilian-ecommerce). Phase 2 must verify types, grains, null patterns and keys on the loaded data and record the outcome in the verification log at the end of this file.
+Verification status: **Verified on one inspected copy of the files** (not a checksum-verified Kaggle download). Row counts, evidence and the list of corrections are in [docs/data_verification.md](data_verification.md); reproduce with `blackbox verify-data` on your own download.
 
 ## Layers (PostgreSQL schemas)
 
@@ -32,6 +32,13 @@ Customer records as keyed by orders.
 - Key: customer_id (confidence: expected)
 - Soft lookup to: `customer_zip_code_prefix` -> `raw.olist_geolocation.geolocation_zip_code_prefix` (Geolocation prefixes are not unique; coverage only.)
 
+**Verified observations (inspected copy):**
+
+- customer_id is order-scoped: each customer_id appears on exactly one order. Use customer_unique_id for any person-level or repeat-purchase analysis.
+- Zip prefixes are 5-character, zero-padded strings; a small number have no matching geolocation prefix.
+- No whitespace or case inconsistencies in city/state text.
+
+
 | column | raw type | target type | required | description |
 |---|---|---|---|---|
 | `customer_id` | TEXT | text | yes | Key referenced by orders.customer_id. Per the dataset description it is order-scoped: the same person can appear under different customer_id values on different orders. |
@@ -49,6 +56,13 @@ Latitude/longitude samples per zip-code prefix.
 - Grain: One row per coordinate sample. Zip-code prefixes repeat; there is no declared key.
 - Key: none declared (confidence: none)
 - Note: Many rows per zip-code prefix are expected; never join on the prefix without aggregating first.
+
+**Verified observations (inspected copy):**
+
+- A large share of rows are exact duplicates and there are many rows per prefix: aggregate per prefix (e.g. median) before any join.
+- A few coordinates fall outside Brazil's rough bounding box and must not be trusted blindly.
+- PROVENANCE WARNING: the inspected geolocation file came from a different, re-exported copy than the other eight files; treat conclusions drawn from it as lower confidence.
+
 
 | column | raw type | target type | required | description |
 |---|---|---|---|---|
@@ -69,15 +83,24 @@ Order header with status and lifecycle timestamps.
 - References: `customer_id` -> `raw.olist_customers.customer_id`
 - Note: The source states no time zone; timestamps are treated as naive local times (see docs/methodology.md).
 
+**Verified observations (inspected copy):**
+
+- order_id is unique. order_status takes the eight values delivered, shipped, canceled, unavailable, invoiced, processing, created, approved.
+- Timestamps are ISO 'YYYY-MM-DD HH:MM:SS'.
+- Lifecycle order is NOT guaranteed: some orders have carrier handoff before approval or before purchase, or delivery before handoff. Durations must be flagged, not silently trusted.
+- Status and timestamps can disagree: some delivered orders lack a delivery (or approval/carrier) timestamp, and a few canceled orders carry a delivery timestamp.
+- The purchase window is bounded; the first and last calendar months are sparse.
+
+
 | column | raw type | target type | required | description |
 |---|---|---|---|---|
 | `order_id` | TEXT | text | yes | Order key. |
 | `customer_id` | TEXT | text | yes | References customers.customer_id. |
 | `order_status` | TEXT | text | yes | Order status as recorded. Distinct values are to be profiled, not assumed. |
 | `order_purchase_timestamp` | TEXT | timestamp | yes | Purchase time. |
-| `order_approved_at` | TEXT | timestamp | yes | Payment approval time. May be NULL depending on lifecycle stage (to be verified). |
-| `order_delivered_carrier_date` | TEXT | timestamp | yes | Handoff to carrier. May be NULL (to be verified). |
-| `order_delivered_customer_date` | TEXT | timestamp | yes | Delivery to customer. May be NULL (to be verified). |
+| `order_approved_at` | TEXT | timestamp | yes | Payment approval time. NULL for some orders at every lifecycle stage, including some delivered ones: never infer status from NULLs. |
+| `order_delivered_carrier_date` | TEXT | timestamp | yes | Handoff to carrier. NULL for orders that never shipped, and for a few delivered orders. |
+| `order_delivered_customer_date` | TEXT | timestamp | yes | Delivery to customer. NULL for undelivered orders, and for a few orders whose status is delivered. |
 | `order_estimated_delivery_date` | TEXT | timestamp | yes | Estimated delivery date shown to the customer. |
 
 ## `order_items`
@@ -92,6 +115,13 @@ Items within an order: price and freight per item.
 - References: `product_id` -> `raw.olist_products.product_id`
 - References: `seller_id` -> `raw.olist_sellers.seller_id`
 - Note: One-to-many with orders: aggregate to order grain BEFORE joining to payments (fan-out risk).
+
+**Verified observations (inspected copy):**
+
+- (order_id, order_item_id) is unique and order_item_id runs 1..n without gaps within an order.
+- Prices are strictly positive; freight can be zero; both have at most two decimals.
+- Summing price + freight_value over an order's item rows reproduces the order's payment total (within 0.01 BRL) for the large majority of orders that have both items and payments.
+
 
 | column | raw type | target type | required | description |
 |---|---|---|---|---|
@@ -114,6 +144,13 @@ Payment rows per order (an order may be paid with several payment methods).
 - References: `order_id` -> `raw.olist_orders.order_id`
 - Note: One-to-many with orders: aggregate to order grain BEFORE joining to item totals (fan-out risk).
 
+**Verified observations (inspected copy):**
+
+- (order_id, payment_sequential) is unique. payment_type takes credit_card, boleto, voucher, debit_card and not_defined.
+- A handful of rows have value 0 (vouchers and every not_defined row) and a couple have 0 instalments: they are source edge cases, not errors to drop silently.
+- Joining payments directly to items multiplies payment amounts (demonstrated in the verification report): always aggregate to order grain first.
+
+
 | column | raw type | target type | required | description |
 |---|---|---|---|---|
 | `order_id` | TEXT | text | yes | References orders.order_id. |
@@ -128,14 +165,21 @@ Customer satisfaction reviews linked to orders.
 
 - Source file: `olist_order_reviews_dataset.csv`
 - Raw table: `raw.olist_order_reviews`
-- Grain: Believed to be one row per (review_id, order_id); the real grain must be inspected before modelling.
-- Key: review_id, order_id (confidence: candidate)
+- Grain: One row per (review_id, order_id). An order can have several reviews and review_id repeats across orders: review_id alone is NOT a key.
+- Key: review_id, order_id (confidence: expected)
 - References: `order_id` -> `raw.olist_orders.order_id`
-- Note: Key is a candidate only; a duplicated key is reported as WARN, not FAIL.
+- Note: Order-level analysis needs an explicit rule to collapse several reviews per order (see int_order_review_summary).
+
+**Verified observations (inspected copy):**
+
+- (review_id, order_id) is unique (promoted from 'candidate' to 'expected'); review_id on its own is not.
+- Some orders have two or three reviews; every order has at least one review. review_score is always an integer 1-5.
+- A few reviews are created before the order's purchase timestamp; many are created before the delivery timestamp (the survey can precede delivery).
+
 
 | column | raw type | target type | required | description |
 |---|---|---|---|---|
-| `review_id` | TEXT | text | yes | Review identifier. May repeat (to be verified). |
+| `review_id` | TEXT | text | yes | Review identifier. Repeats across orders; unique only together with order_id. |
 | `order_id` | TEXT | text | yes | References orders.order_id. |
 | `review_score` | TEXT | integer | yes | Satisfaction score (1-5 per the dataset description). |
 | `review_comment_title` | TEXT | text | yes | Optional free-text title. May contain personal information - never place in screenshots. |
@@ -151,7 +195,15 @@ Product attributes.
 - Raw table: `raw.olist_products`
 - Grain: One row per product_id.
 - Key: product_id (confidence: expected)
-- Soft lookup to: `product_category_name` -> `raw.olist_product_category_name_translation.product_category_name` (Categories without a translation are a known risk to verify.)
+- Soft lookup to: `product_category_name` -> `raw.olist_product_category_name_translation.product_category_name` (Two categories present in products have no translation row.)
+
+**Verified observations (inspected copy):**
+
+- product_id is unique. A cluster of products has NULL category and NULL name/description length/photo count together (no descriptive attributes at all).
+- Two categories used by products have no English translation: staging must fall back to the Portuguese name and flag it.
+- Counts and dimensions are whole numbers; a few products have NULL or zero weight.
+- The source column names are misspelled (product_name_lenght, product_description_lenght) and are preserved as-is.
+
 
 | column | raw type | target type | required | description |
 |---|---|---|---|---|
@@ -175,6 +227,11 @@ Seller records.
 - Key: seller_id (confidence: expected)
 - Soft lookup to: `seller_zip_code_prefix` -> `raw.olist_geolocation.geolocation_zip_code_prefix` (Geolocation prefixes are not unique; coverage only.)
 
+**Verified observations (inspected copy):**
+
+- seller_id is unique and every seller has at least one item.
+
+
 | column | raw type | target type | required | description |
 |---|---|---|---|---|
 | `seller_id` | TEXT | text | yes | Seller key. |
@@ -192,21 +249,17 @@ Portuguese-to-English product category names.
 - Key: product_category_name (confidence: expected)
 - Note: Some CSV exports begin with a UTF-8 byte-order mark; it is stripped when reading.
 
+**Verified observations (inspected copy):**
+
+- The inspected file begins with a UTF-8 BOM (handled). Every translated category is used by at least one product.
+
+
 | column | raw type | target type | required | description |
 |---|---|---|---|---|
 | `product_category_name` | TEXT | text | yes | Category name (Portuguese). |
 | `product_category_name_english` | TEXT | text | yes | Category name (English). |
 
-## Verification log (to be completed in Phase 2 after loading the real files)
+## Verification
 
-| table | verified on (date) | row count | grain confirmed? | key confirmed? | deviations from this dictionary |
-|---|---|---|---|---|---|
-| customers | | | | | |
-| geolocation | | | | | |
-| orders | | | | | |
-| order_items | | | | | |
-| order_payments | | | | | |
-| order_reviews | | | | | |
-| products | | | | | |
-| sellers | | | | | |
-| product_category_name_translation | | | | | |
+Per-table *Verified observations* above are qualitative facts established by `blackbox verify-data`. Counts, percentages and the corrections made to earlier assumptions are in `docs/data_verification.md`. Re-run the command after loading a different copy; any REFUTED check means this dictionary must be revisited.
+

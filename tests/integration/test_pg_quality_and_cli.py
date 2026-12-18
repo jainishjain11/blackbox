@@ -58,7 +58,7 @@ def test_planted_defects_are_detected_with_correct_severity(conn, pg_settings, f
     assert status("fk_orphans", "olist_order_items.product_id") == ["FAIL"]
     price = [r for r in by(report, "type_conformance", "olist_order_items.price")][0]
     assert price.status == "FAIL" and price.samples == ["'abc'"] and (price.affected_rows, price.total_rows) == (1, 6)
-    assert status("key_uniqueness", "raw.olist_order_reviews") == ["WARN"]  # candidate key => WARN, not FAIL
+    assert status("key_uniqueness", "raw.olist_order_reviews") == ["FAIL"]  # verified key (review_id, order_id)
     assert status("duplicate_rows", "raw.olist_order_reviews") == ["WARN"]
     assert report.worst() == "FAIL"
 

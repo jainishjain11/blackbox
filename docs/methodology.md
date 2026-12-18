@@ -1,6 +1,6 @@
 # Methodology and assumptions
 
-Living document. Sections marked **(Phase 2)** are placeholders so assumptions are recorded where they will apply.
+Living document. Sections 1-6 date from Phase 1; sections 7-11 record the Phase 2 definitions.
 Rule: observed findings, estimates and simulated findings are always labelled separately.
 
 ## 1. Evidence classes
@@ -57,6 +57,65 @@ is checked by the profiler (pandas) and by the casts in Phase 2, not by the SQL 
 ## 6. Thresholds
 No analytical thresholds exist yet. Any threshold introduced later must be configurable or derived from a documented baseline.
 
-## 7. Phase 2 and 3 placeholders
-Reconciliation definition, cancellation denominators, delivery-delay definitions, peer groups and minimum sample sizes,
-anomaly injection design, detection rules, exposure formulas: **(Phase 2)**. KPI glossary and dashboard definitions: **(Phase 3)**.
+## 7. Phase 2 definitions (real Olist data)
+
+### 7.1 Layers and grain
+| Layer | Models | Grain rule |
+|---|---|---|
+| staging (views) | `stg_*` | one row per source row; types cast, values never repaired, contradictions flagged |
+| intermediate (tables) | `int_order_item_totals`, `int_order_payment_totals`, `int_order_review_summary`, `int_order_delivery`, `int_order_reconciliation`, `int_order_item_enriched`, `int_seller_orders`, `int_category_orders` | each states its grain; **items and payments are aggregated to order grain before any join** |
+| marts (tables) | `mart_order_performance`, `mart_payment_reconciliation`, `mart_cancellation_analysis`, `mart_seller_performance`, `mart_product_category_performance`, `mart_freight_analysis`, `mart_customer_cohorts`, `mart_olist_exposure_summary` | grain and denominators in each model header |
+| simulation (tables) | `sim_order_ledger`, `sim_anomaly_label_summary` | SYNTHETIC only |
+
+### 7.2 Payment reconciliation (the financial core)
+- `expected_amount = SUM(price + freight_value)` over an order's item rows; `total_paid = SUM(payment_value)` over its payment rows; `payment_difference = total_paid - expected_amount` (positive = paid more).
+- Tolerance `reconciliation_tolerance = 0.01` BRL (dbt var): the currency's smallest unit; all source amounts have <= 2 decimals, so differences up to one centavo are rounding.
+- Six mutually exclusive statuses per order: `reconciled`, `overpaid`, `underpaid`, `payment_without_items`, `items_without_payment`, `no_items_no_payments`. **Only orders with both items and payments are comparable** (`is_reconcilable`); the others carry NULL differences and are never forced into a total.
+- All money is `NUMERIC`, never floating point. Independent check: `blackbox verify-recon` re-implements this in Python with `Decimal` from the CSVs; dbt tests re-derive the exposure from staging.
+- Why aggregation first: both tables are one-to-many from the order, so joining them directly repeats amounts (+26.86% on total payments in the inspected copy). Generic dbt tests do **not** catch this; singular tests do (shown by mutation testing).
+
+### 7.3 Order lifecycle (verified contradictions, handled not hidden)
+- Durations are computed only when their two timestamps are in lifecycle order (otherwise NULL). Flags: approval before purchase, carrier before approval/purchase, delivery before carrier/purchase, delivered status without delivery timestamp, delivery timestamp without delivered status.
+- **On-time analysis** is restricted to `delivered` orders with a delivery timestamp not before purchase. **Late** = delivered on a later *calendar date* than the estimate (the estimate has no time of day). `delay_days = delivery date - estimated date`.
+- dbt lifecycle tests are `warn`, not `error`: they document known source issues without blocking, and the counts are recorded in `phase2_verification.md`.
+
+### 7.4 Cancellation
+- Denominator = **all orders** in the cell. `canceled` and `unavailable` are separate statuses and never merged.
+- A canceled order is not lost revenue. The only value estimate (`04_04`) is labelled *estimate*, uses orders with item rows only, and states that it understates the total.
+- State-level comparison uses Wilson 95% intervals against the national rate with a 30-order minimum; ~27 simultaneous comparisons mean 1-2 'different' results are expected by chance.
+
+### 7.5 Customers
+`customer_unique_id` identifies a person; `customer_id` is order-scoped (verified). A *purchase* is an order whose status is not `canceled`/`unavailable`. Cohort retention is by calendar month; months beyond the data window are NULL (not observable), never 0.
+
+### 7.6 Reviews
+Some orders have 2-3 reviews. Order-level analysis uses `latest_review_score` = the most recently created review (ties: latest answer, then review_id). Free-text comments are not carried into analytical layers (possible personal data).
+
+### 7.7 Seller and category attribution
+An order with several sellers/categories is attributed to **each** (so order counts summed across sellers exceed the number of orders). Rates state their denominators. Groups below `min_sample_orders = 30` are flagged `is_sufficient_sample = false` and excluded from rankings; they are *not cleared*.
+
+## 8. Statistical methods (`src/blackbox/analysis/stats.py`)
+Conventional constants, exposed as parameters, **not tuned on this data**:
+| method | default | use |
+|---|---|---|
+| Tukey fences | k = 1.5 | unusually large payment differences; category freight ratios |
+| Robust z (median/MAD) | 0.6745, cutoff 3.5, explicit MAD floor | peer-relative outliers; floor stops tight groups from exploding |
+| Wilson interval | z = 1.96 | uncertainty on rates in SQL and analysis |
+| Leave-one-out binomial peer test + Benjamini-Hochberg | q = 0.05 | sellers' cancellations vs. same-state peers; peers' pooled rate regularised as (k+0.5)/(n+1) so it is never exactly 0 |
+| Trailing-window z | 6 months (>= 4), |z| > 3, current month excluded from its own baseline | month-level deviations; sparse edge months not flagged |
+A flag means "unusual relative to peers / history". It is never a verdict.
+
+## 9. Synthetic ledger (`src/blackbox/simulation`, schema `simulation`)
+- **Why:** Olist has no refunds, settlements, costs or discounts. Controlled injection gives ground truth to measure detectors. Everything is labelled SYNTHETIC and lives in its own schema; synthetic and real results are never mixed.
+- **Generation:** fully deterministic per seed; money in integer cents; paid order = net + shipping; settlement lag 1 + Poisson(2) with a slow tail; refunds on ~6% of orders. **Legitimate look-alikes** are included (clearance discounts, loss-leaders, same-amount refunds on different items, recent orders not yet settled) so detectors can produce false positives.
+- **Injected anomalies (disjoint sets):** duplicate refund, refund above eligible, missing settlement, duplicate settlement id, unusual discount, implausible cost. Rates, severity and look-alike volume are configurable.
+- **Detection rules** read only ledger tables, never the label table (tested). Thresholds are conventional or data-derived (settlement overdue = P95 of observed lags) and fixed before evaluation.
+- **Evaluation unit:** one record of the rule's entity; universe = all records of that entity; precision = TP/(TP+FP), recall = TP/(TP+FN), F1, **FPR = FP/(FP+TN)**; undefined ratios are reported as n/a. Ten seeds are reported as mean [min-max]; sensitivity varies anomaly volume, look-alike volume and injection severity; an ablation changes one rule design choice.
+- **Limit:** results show how the rules recover *these* injected patterns under *this* generator; they do not predict real-world performance.
+
+## 10. Financial exposure (explicit assumptions)
+Observed, real data (`mart_olist_exposure_summary`): overpaid gap = SUM(total_paid - expected); underpaid gap = SUM(expected - total_paid); payment without item evidence = SUM(total_paid) where there are no item rows; items without payment record = SUM(expected_amount) where there are no payment rows. The four are mutually exclusive (one status per order) so their sum double-counts nothing, and it is a **reconciliation-dispute figure, not a loss**. One *estimate* (potential sales value of canceled/unavailable orders with items) is `non_additive` and overlaps the rows above.
+
+Simulated (per record, in synthetic currency): duplicate refund = amount repeated; refund above eligible = refund - (eligible remainder); missing settlement = gross receivable of the unsettled order; duplicate settlement id = net amount of the repeated row; unusual discount = (rate - peer median) x list price; implausible cost = (cost ratio - peer median) x net. A record flagged by several rules is counted once, under the first rule in precedence order. Detected exposure on true positives is compared with the injected ground truth (capture ratio); exposure on false alarms is reported separately as *apparent* exposure.
+
+## 11. Still open
+KPI glossary and dashboard definitions: **(Phase 3)**. Not yet verified: identity with the official Kaggle files; why lifecycle contradictions and payment-without-item orders exist; performance of the detection rules on any real ledger.

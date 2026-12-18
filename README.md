@@ -4,9 +4,13 @@ An evidence-led analytics project built on the public **Olist Brazilian e-commer
 order-to-payment reconciliation, cancellations, freight and logistics, and seller/product behaviour, and tests
 anomaly detection on a **separate, clearly labelled synthetic ledger**.
 
-> **Current status: Phase 1 of 3 - foundation only.** The repository can profile source files, create the
-> PostgreSQL layers, load the raw data losslessly, and run data-quality diagnostics. There are **no analytical
-> findings yet**, no dbt models, no anomaly detection and no dashboards. Those are Phases 2 and 3.
+> **Current status: Phase 2 of 3 complete (analysis layer); Phase 3 (dashboards) not started.**
+> Phase 1 built the foundation (profiling, lossless raw loading, quality checks). Phase 2 added: verification of the schema against
+> real files, **dbt** staging/intermediate/marts with financially correct payment reconciliation, **29 SQL investigations**,
+> statistical and peer-relative analysis, a **separate synthetic ledger** with controlled anomaly injection and ground-truth
+> evaluation, and explicit exposure calculations. There are **no dashboards** yet.
+> Findings: [docs/phase2_findings.md](docs/phase2_findings.md) - tests and limits: [docs/phase2_verification.md](docs/phase2_verification.md).
+> Real-data findings describe **one public copy** of the files, not a verified Kaggle download ([docs/data_verification.md](docs/data_verification.md)).
 
 ## What the data can and cannot show
 
@@ -21,8 +25,8 @@ ledger, product costs, advertising spend, settlement records or profit statement
 
 ## Stack
 
-PostgreSQL 16 (warehouse) - Python + pandas + psycopg 3 (ingestion/profiling) - pgAdmin (GUI) - Docker Compose
-(optional) - Metabase Community Edition (Phase 3, optional, free). dbt, SciPy and scikit-learn arrive in Phase 2.
+PostgreSQL 16 (warehouse) - Python + pandas + SciPy + psycopg 3 - **dbt Core 1.12 + dbt-postgres** - pgAdmin (GUI) - Docker Compose
+(optional) - Metabase Community Edition (Phase 3, optional, free).
 
 ## Quick start
 
@@ -88,6 +92,22 @@ python -m blackbox quality      # database quality diagnostics -> reports/qualit
 Missing files produce instructions, not stack traces. Try the commands on the synthetic fixtures first:
 `python -m blackbox profile --data-dir tests/fixtures/olist_mini`.
 
+
+### 6. Phase 2: verify, model, investigate, analyse, simulate
+```bash
+python -m blackbox verify-data          # tests every schema assumption against the loaded data (reports/verification/)
+export DBT_PROFILES_DIR=dbt             # PowerShell: $env:DBT_PROFILES_DIR="dbt"
+dbt build --project-dir dbt --exclude tag:simulation     # staging -> intermediate -> marts, with tests
+python -m blackbox verify-recon         # independent Python/Decimal re-computation of the reconciliation vs dbt
+python -m blackbox sql run              # the 29 SQL investigations -> reports/investigations/*.csv
+python -m blackbox analyze              # statistical + peer-relative analysis of the real marts
+python -m blackbox sim generate         # SYNTHETIC ledger with injected anomalies (schema `simulation`)
+dbt build --project-dir dbt --select tag:simulation       # simulation-only models and tests
+python -m blackbox sim evaluate --seeds 10 --sweep        # precision / recall / F1 / FPR vs ground truth
+```
+dbt reads the same `POSTGRES_*` variables as the CLI (export them or load your `.env`); expect `WARN=2` from the two documented
+source-data tests. Install everything with `pip install -r requirements-dev.txt` (dbt is pinned to a stable release).
+
 ## Command reference
 
 | Command | Purpose |
@@ -98,7 +118,12 @@ Missing files produce instructions, not stack traces. Try the commands on the sy
 | `blackbox db check \| init \| export-ddl [--check]` | Connectivity / create schemas+tables (never drops) / write `sql/ddl` |
 | `blackbox ingest [--mode fail\|skip\|replace] [--allow-missing] [--tables ...]` | CSV -> `raw` schema |
 | `blackbox quality [--fail-on fail\|warn\|never]` | Required columns, key NULLs/uniqueness, orphans, duplicates, type conformance, load audit |
-| `blackbox docs generate [--check]` | Regenerate data dictionary and ER diagram from the registry |
+| `blackbox docs generate [--check]` | Regenerate data dictionary, ER diagram and investigation catalog |
+| `blackbox verify-data` | 22 assumption checks against the loaded raw data: CONFIRMED / REFUTED / OBSERVED, with file hashes |
+| `blackbox verify-recon` | Independent CSV/`Decimal` reconciliation compared with dbt, to the centavo |
+| `blackbox sql list \| run [--only ID] [--area 03]` | Validate and run the SQL investigations; one CSV each |
+| `blackbox analyze` | IQR / robust-z / leave-one-out binomial + FDR / trailing-baseline analysis of the real marts |
+| `blackbox sim generate \| detect \| evaluate` | SYNTHETIC ledger: generate, run detection rules, score against ground truth (`--seeds`, `--sweep`, `--severity`) |
 
 Exit codes: `0` ok - `1` checks/load failed - `2` setup problem (config, missing files, unreachable DB, bad CSV).
 `make` targets exist for macOS/Linux; on Windows use the commands above.
@@ -117,9 +142,13 @@ Exit codes: `0` ok - `1` checks/load failed - `2` setup problem (config, missing
 ## Repository layout
 
 ```
-src/blackbox/        config, registry, profiling, ingestion, quality checks, DDL/doc generators, CLI
+src/blackbox/        config, registry, profiling, ingestion, quality, verification, investigations, CLI
+src/blackbox/analysis/    statistical primitives and the real-data anomaly analysis
+src/blackbox/simulation/  synthetic ledger: generator, injector, detection rules, evaluation
+dbt/                 dbt project: staging, intermediate, marts, simulation models + tests
+sql/investigations/  29 SQL business investigations with structured headers
 sql/ddl/             generated schema + raw table DDL (reference; created by `db init`)
-docs/                architecture, methodology, data dictionary, ER diagram, pgAdmin guide
+docs/                methodology, findings, verification logs, data dictionary, ER diagram, investigation catalog, pgAdmin guide
 tests/               unit tests + synthetic fixtures (tests/fixtures/olist_mini) + opt-in integration tests
 data/raw/olist/      place the Olist CSVs here (git-ignored)
 reports/             generated profiling/quality/load reports (git-ignored)
@@ -148,6 +177,5 @@ PowerShell: `$env:POSTGRES_DB="blackbox_test"; $env:BLACKBOX_RUN_INTEGRATION="1"
 
 ## Roadmap
 
-- **Phase 2:** verify the dictionary on real data, dbt staging/intermediate/marts + tests, 25-30 SQL investigations,
-  Python distribution/outlier analysis, synthetic ledger + anomaly detection with measured evaluation.
-- **Phase 3:** Metabase dashboards, metric glossary, case study, demo script, release polish.
+- **Phase 1 (done):** foundation. **Phase 2 (done):** verification, dbt models, reconciliation, investigations, statistical analysis, synthetic ledger and evaluation, exposure.
+- **Phase 3 (not started):** Metabase dashboards, metric glossary, case study, demo script, release polish.

@@ -1,0 +1,40 @@
+version: 2
+models:
+  - name: int_order_item_totals
+    description: "Order grain: items aggregated BEFORE any join to payments."
+    columns: [{name: order_id, data_tests: [not_null, unique]}]
+  - name: int_order_payment_totals
+    description: "Order grain: payments aggregated BEFORE any join to items."
+    columns: [{name: order_id, data_tests: [not_null, unique]}]
+  - name: int_order_review_summary
+    description: "Order grain: several reviews per order collapsed with an explicit rule (latest created)."
+    columns:
+      - name: order_id
+        data_tests: [not_null, unique]
+      - name: latest_review_score
+        data_tests: [not_null]
+  - name: int_order_delivery
+    columns: [{name: order_id, data_tests: [not_null, unique]}]
+  - name: int_order_reconciliation
+    description: "Order grain, ALL orders. Compares SUM(price+freight) with SUM(payment_value)."
+    columns:
+      - name: order_id
+        data_tests:
+          - not_null
+          - unique
+          - relationships: {arguments: {to: ref('stg_orders'), field: order_id}}
+      - name: reconciliation_status
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments: {values: [reconciled, overpaid, underpaid, payment_without_items, items_without_payment, no_items_no_payments]}
+  - name: int_order_item_enriched
+    description: "Item grain; many-to-one joins only (row count asserted equal to stg_order_items)."
+    data_tests:
+      - unique_combination_of_columns: {arguments: {combination_of_columns: [order_id, order_item_id]}}
+  - name: int_seller_orders
+    data_tests:
+      - unique_combination_of_columns: {arguments: {combination_of_columns: [seller_id, order_id]}}
+  - name: int_category_orders
+    data_tests:
+      - unique_combination_of_columns: {arguments: {combination_of_columns: [category_en, order_id]}}

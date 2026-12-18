@@ -1,0 +1,33 @@
+name: blackbox
+version: "0.2.0"
+config-version: 2
+profile: blackbox
+
+model-paths: ["models"]
+macro-paths: ["macros"]
+test-paths: ["tests"]
+target-path: "target"
+clean-targets: ["target", "dbt_packages"]
+
+vars:
+  # Rounding tolerance for payment reconciliation, in BRL. One centavo = the smallest currency unit of the
+  # source (all item and payment amounts have at most 2 decimals), so differences <= 0.01 are rounding, not gaps.
+  reconciliation_tolerance: 0.01
+  # Minimum orders for a group (seller, category, state) to be treated as a statistically usable sample.
+  min_sample_orders: 30
+
+models:
+  blackbox:
+    staging:
+      +schema: staging
+      +materialized: view
+    intermediate:
+      +schema: intermediate
+      +materialized: table
+    marts:
+      +schema: marts
+      +materialized: table
+    simulation:
+      +schema: simulation
+      +materialized: table
+      +tags: ["simulation"]

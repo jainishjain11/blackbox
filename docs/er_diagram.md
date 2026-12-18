@@ -2,7 +2,7 @@
 
 # Entity-relationship diagram
 
-Keys and relationships below are declared from the dataset description and NOT yet verified against the real files. After loading the data, run `blackbox quality` to test them (primary-key uniqueness, orphan rows, lookup coverage).
+Keys and relationships below are verified on the inspected copy (keys unique, hard references intact; see docs/data_verification.md). After loading the data, run `blackbox quality` to re-test them on your copy (key uniqueness, orphan rows, lookup coverage).
 
 ```mermaid
 erDiagram

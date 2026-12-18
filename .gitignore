@@ -39,6 +39,7 @@ Thumbs.db
 dbt/target/
 dbt/dbt_packages/
 dbt/logs/
+dbt/.user.yml
 
 # --- Test fixtures ARE committed (small, synthetic) ---
 !tests/fixtures/**/*.csv

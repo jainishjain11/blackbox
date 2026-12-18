@@ -1,0 +1,18 @@
+version: 2
+models:
+  - name: sim_order_ledger
+    description: "SYNTHETIC. Order grain ledger (payments/settlements/refunds aggregated before the join)."
+    columns:
+      - name: order_id
+        data_tests: [not_null, unique]
+      - name: status
+        data_tests:
+          - accepted_values: {arguments: {values: [paid, cancelled]}}
+  - name: sim_anomaly_label_summary
+    description: "SYNTHETIC. Injected-anomaly ground truth per type."
+    columns:
+      - name: anomaly_type
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments: {values: [duplicate_refund, refund_above_eligible, missing_settlement, duplicate_settlement_id, unusual_discount, implausible_cost]}

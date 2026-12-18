@@ -49,12 +49,13 @@ def test_er_diagram_mentions_every_table_and_is_mermaid():
     assert "```mermaid" in er and "erDiagram" in er
     for t in TABLES:
         assert f"{t.raw_table} {{" in er
-    assert "NOT yet verified" in er
+    assert "verified on the inspected copy" in er
 
 
-def test_data_dictionary_flags_unverified_status_and_currency():
+def test_data_dictionary_states_verification_scope_and_currency():
     dd = render_data_dictionary()
-    assert "NOT YET VERIFIED" in dd and "BRL" in dd and "Verification log" in dd
+    assert "Verified on one inspected copy" in dd and "BRL" in dd and "Verified observations" in dd
+    assert "data_verification.md" in dd
 
 
 # ---------------- docker-compose / env / gitignore ----------------
@@ -99,3 +100,12 @@ def test_gitignore_behaviour_in_a_scratch_repo(tmp_path):
     assert not ignored(".env.example")
     assert not ignored("tests/fixtures/olist_mini/olist_orders_dataset.csv")
     assert not ignored("data/raw/olist/.gitkeep")
+
+
+def test_investigation_catalog_lists_every_investigation_and_flags_non_observed_evidence():
+    from blackbox.docs_gen import render_investigations_catalog
+    from blackbox.investigations import discover
+    cat = render_investigations_catalog(ROOT / "sql" / "investigations")
+    for inv in discover(ROOT / "sql" / "investigations"):
+        assert f"### {inv.id}" in cat
+    assert "evidence class: `estimate`" in cat and "evidence class: `simulated`" in cat

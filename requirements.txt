@@ -1,5 +1,10 @@
-# Runtime dependencies for Phase 1 (foundation).
-# Phase 2 will add dbt-postgres, scipy and scikit-learn; they are intentionally NOT installed yet.
+# Runtime dependencies (Phase 1 + Phase 2).
+# Versions below are the ones the project was built and tested with; dbt-core is deliberately pinned to a STABLE release
+# (an unpinned install resolved to a 1.13 beta during development).
 pandas>=2.0
+numpy>=1.26
+scipy>=1.11
 psycopg[binary]>=3.1
 python-dotenv>=1.0
+dbt-core==1.12.7
+dbt-postgres==1.11.0

@@ -1,4 +1,4 @@
-# Architecture (Phase 1 scope)
+# Architecture (Phases 1-2)
 
 ```text
 Olist CSVs (read-only)                 [Phase 2] synthetic ledger generator
@@ -32,6 +32,17 @@ staging -> intermediate -> marts  --> [Phase 3] Metabase
 | `quality` | SQL diagnostics on `raw` |
 | `docs_gen` | Data dictionary + ER diagram + `sql/ddl` generation |
 | `cli` | `blackbox` command |
+| `verification` | 22 assumption checks against loaded data (CONFIRMED/REFUTED/OBSERVED) |
+| `investigations` | header-validated SQL investigations, read-only runner |
+| `reconciliation_reference` | independent CSV/`Decimal` reconciliation to cross-check dbt |
+| `analysis/` | statistical primitives (IQR, robust z, Wilson, BH-FDR, trailing baseline, peer test) + real-data analysis |
+| `simulation/` | SYNTHETIC ledger: generator + injector, SQL detection rules, ground-truth evaluation |
+
+## dbt layer (Phase 2)
+`dbt/` (dbt Core 1.12, `dbt-postgres`) builds `staging` (views) -> `intermediate` -> `marts` (tables) from `raw`, plus `simulation` models. A custom
+`generate_schema_name` macro puts models in exactly those schemas. No external dbt packages are used (own generic tests: `expression_is_true`,
+`unique_combination_of_columns`). Items and payments are aggregated to order grain before any join; singular tests re-derive totals and exposure
+independently and guard against fan-out. Lifecycle contradictions in the source are `warn` tests with documented counts.
 
 ## Key decisions
 - **Raw = TEXT.** Loading can never fail on an unexpected value, so problems are *diagnosed* (quality checks) instead of

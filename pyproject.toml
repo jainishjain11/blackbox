@@ -10,11 +10,18 @@ readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
     "pandas>=2.0",
+    "numpy>=1.26",
+    "scipy>=1.11",
     "psycopg[binary]>=3.1",
     "python-dotenv>=1.0",
 ]
 
 [project.optional-dependencies]
+# dbt is kept as an extra because it pins many transitive packages; install it in the same venv or a dedicated one.
+dbt = [
+    "dbt-core==1.12.7",
+    "dbt-postgres==1.11.0",
+]
 dev = [
     "pytest>=7.4",
     "pyyaml>=6.0",

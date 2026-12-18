@@ -77,7 +77,7 @@ CREATE TABLE IF NOT EXISTS raw.olist_order_reviews (
     _source_row_number BIGINT NOT NULL,
     _loaded_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
-COMMENT ON TABLE raw.olist_order_reviews IS 'Verbatim copy of olist_order_reviews_dataset.csv. All columns TEXT; empty fields stored as NULL. Grain: Believed to be one row per (review_id, order_id); the real grain must be inspected before modelling.';
+COMMENT ON TABLE raw.olist_order_reviews IS 'Verbatim copy of olist_order_reviews_dataset.csv. All columns TEXT; empty fields stored as NULL. Grain: One row per (review_id, order_id). An order can have several reviews and review_id repeats across orders: review_id alone is NOT a key.';
 
 CREATE TABLE IF NOT EXISTS raw.olist_products (
     product_id TEXT,
