@@ -18,7 +18,7 @@ MONEY = {"sim_orders": ("list_price", "discount_amount", "net_amount", "shipping
 
 DDL = """
 DROP TABLE IF EXISTS simulation.sim_orders, simulation.sim_payments, simulation.sim_settlements,
-                     simulation.sim_refunds, simulation.sim_anomaly_labels, simulation.sim_run_metadata;
+                     simulation.sim_refunds, simulation.sim_anomaly_labels, simulation.sim_run_metadata, simulation.sim_detections;
 CREATE TABLE simulation.sim_orders (
     order_id text PRIMARY KEY, order_date date NOT NULL, category text NOT NULL, channel text NOT NULL,
     list_price numeric(12,2) NOT NULL, discount_rate numeric(7,4) NOT NULL, discount_amount numeric(12,2) NOT NULL,

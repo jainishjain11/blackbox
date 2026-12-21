@@ -15,6 +15,12 @@ vars:
   reconciliation_tolerance: 0.01
   # Minimum orders for a group (seller, category, state) to be treated as a statistically usable sample.
   min_sample_orders: 30
+  # Minimum number of comparable sellers (same state, >= min_sample_orders) for a peer comparison to be shown.
+  min_peer_sellers: 5
+  # Triage bands for the findings work-queue, in BRL (or synthetic currency units for simulated findings).
+  # These order the analyst's queue; they are reporting bands, NOT estimates of loss and not thresholds for action.
+  severity_medium_from: 10
+  severity_high_from: 100
 
 models:
   blackbox:

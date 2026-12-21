@@ -7,6 +7,10 @@
 -- denominators: all orders (any status)
 -- assumptions: order_status values are as recorded in the source (verified: eight values).
 -- caveats: a status is the latest recorded state, not a history; non-delivered statuses may simply be unfinished at extract time.
+-- methodology: Group orders by recorded status; share of all orders and cumulative share.
+-- exposure_method: Not applicable: descriptive result with no monetary amount.
+-- affected_records: Orders in each status: filter order_status in the Leakage Investigation queue or drill-down.
+-- next_step: Decide which non-delivered statuses are unfinished business and which are terminal (see 04_03).
 -- evidence_class: observed
 -- depends_on: staging.stg_orders
 select

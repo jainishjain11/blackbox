@@ -7,6 +7,10 @@
 -- denominators: reviewed orders in the band (each order has one 'latest' review score; orders with several reviews use the most recently created)
 -- assumptions: latest review per order is representative.
 -- caveats: ASSOCIATION, not causation: late orders may differ in product, route and customer; reviews can be created before delivery.
+-- methodology: Mean latest review score and share of scores 1-2 by delivery-timing band.
+-- exposure_method: Not applicable: descriptive result with no monetary amount.
+-- affected_records: Late-delivered orders with low review scores.
+-- next_step: Control for category and route before attributing lower scores to lateness.
 -- evidence_class: observed
 -- depends_on: marts.mart_order_performance
 select

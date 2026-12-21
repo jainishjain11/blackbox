@@ -7,6 +7,10 @@
 -- denominators: on-time-eligible orders = status delivered, delivery timestamp present and not before purchase
 -- assumptions: 'late' = delivered on a later CALENDAR DATE than the estimate (the estimate has no time of day); delay_days = delivery date - estimated date.
 -- caveats: orders with contradictory timestamps are excluded from eligibility, which slightly shrinks the base; the estimate is Olist's promise to the customer, not a carrier SLA.
+-- methodology: Delivery date minus estimated date among delivered orders with a usable delivery timestamp, bucketed.
+-- exposure_method: Not applicable: descriptive result with no monetary amount.
+-- affected_records: Late orders in the delay bucket.
+-- next_step: Examine the group delivered 8+ days late by seller and route.
 -- evidence_class: observed
 -- depends_on: marts.mart_order_performance
 select

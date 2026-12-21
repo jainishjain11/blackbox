@@ -1,0 +1,115 @@
+# Dashboard definitions: layout (24-column grid), tabs, filters, drill-through.
+# Dashboard D ("Investigation Reports") is GENERATED from sql/investigations/*.sql headers by `blackbox dashboards ...`; it is not listed here.
+# A filter named X is connected to the SQL variable {{X}} of every card whose question declares it.
+# Rule enforced by `blackbox dashboards validate`: a tab/dashboard declares an `evidence_scope`, and a card whose question's evidence_class
+# is outside that scope is rejected, so SIMULATED questions can never sit on an observed tab (or the reverse).
+dashboards:
+  A_executive:
+    name: "A. Executive Intelligence"
+    description: >
+      Business performance and operational risk on OBSERVED Olist data (inspected public copy of the dataset; currency BRL).
+      Observed reconciliation discrepancies are exceptions to investigate, NOT financial losses.
+    evidence_scope: [observed, estimate]
+    filters: [start_date, end_date, customer_state]
+    cards:
+      - {text: "**OBSERVED Olist data (BRL).** Findings describe one public copy of the dataset, not a verified Kaggle download. **Observed discrepancies are NOT financial losses:** a reconciliation difference is an exception to investigate; the cause is not in the data. Definitions: docs/metric_glossary.md.", row: 0, col: 0, w: 24, h: 3}
+      - {question: A01_total_orders, row: 3, col: 0, w: 4, h: 3}
+      - {question: A02_item_value, row: 3, col: 4, w: 4, h: 3}
+      - {question: A03_payments_recorded, row: 3, col: 8, w: 4, h: 3}
+      - {question: A08_cancellation_rate, row: 3, col: 12, w: 4, h: 3}
+      - {question: A09_on_time_rate, row: 3, col: 16, w: 4, h: 3}
+      - {question: A10_freight_ratio, row: 3, col: 20, w: 4, h: 3}
+      - {question: A04_reconciliation_rate, row: 6, col: 0, w: 4, h: 3}
+      - {question: A05_exception_orders, row: 6, col: 4, w: 4, h: 3}
+      - {question: A06_net_exception_amount, row: 6, col: 8, w: 4, h: 3}
+      - {question: A07_structural_gap, row: 6, col: 12, w: 4, h: 3}
+      - {question: A11_avg_review, row: 6, col: 16, w: 4, h: 3}
+      - {question: A12_lifecycle_anomaly_rate, row: 6, col: 20, w: 4, h: 3}
+      - {question: A13_observed_exposure_table, row: 9, col: 0, w: 14, h: 6}
+      - {question: A14_estimate_canceled_potential_value, row: 9, col: 14, w: 10, h: 6}
+      - {text: "**Reading the exposure tiles.** The four observed buckets are mutually exclusive (each order has exactly one reconciliation status), so their total double-counts nothing, but about 98% of it is payments recorded on orders that have no item rows; the data cannot say whether those were refunded or the items are missing from the extract. The ESTIMATE on the right is not additive with them and is not a loss.", row: 15, col: 0, w: 24, h: 2}
+      - {question: A15_monthly_orders, row: 17, col: 0, w: 12, h: 6}
+      - {question: A16_monthly_item_value, row: 17, col: 12, w: 12, h: 6}
+      - {question: A17_cancellation_trend, row: 23, col: 0, w: 12, h: 6}
+      - {question: A18_on_time_trend, row: 23, col: 12, w: 12, h: 6}
+      - {question: A19_freight_ratio_trend, row: 29, col: 0, w: 12, h: 6}
+      - {question: A20_exception_rate_trend, row: 29, col: 12, w: 12, h: 6}
+      - {question: A21_reconciliation_status_mix, row: 35, col: 0, w: 8, h: 6}
+      - {question: A22_delay_distribution, row: 35, col: 8, w: 8, h: 6}
+      - {question: A23_orders_by_state, row: 35, col: 16, w: 8, h: 6}
+      - {question: A24_top_categories, row: 41, col: 0, w: 12, h: 6}
+      - {question: A25_top_sellers, row: 41, col: 12, w: 12, h: 6}
+
+  B_leakage:
+    name: "B. Leakage Investigation"
+    description: >
+      The analyst's work queue. Observed tab: exceptions in the real Olist data with explanations, severity and drill-down to orders, payments,
+      sellers and categories. SIMULATED tab: detections on a synthetic ledger (never Olist). A finding is a lead, not a confirmed loss.
+    tabs:
+      - {key: observed, name: "Observed (Olist data)", evidence_scope: [observed, estimate]}
+      - {key: simulated, name: "SIMULATED (synthetic ledger)", evidence_scope: [simulated]}
+    filters: [start_date, end_date, customer_state, order_status, payment_type, installments_band, finding_type, severity, order_id, seller_id, drill_category,
+              sim_rule_name, sim_severity, sim_category]
+    click:
+      - {question: B03_findings_queue, column: order_id, filter: order_id}
+      - {question: B13_seller_affected_orders, column: order_id, filter: order_id}
+      - {question: B14_category_affected_orders, column: order_id, filter: order_id}
+      - {question: B10_order_items, column: seller_id, filter: seller_id}
+      - {question: B10_order_items, column: category_en, filter: drill_category}
+      - {question: S03_sim_findings_queue, column: rule_name, filter: sim_rule_name}
+    cards:
+      - {tab: observed, text: "**OBSERVED Olist data (BRL).** Every row here is an *exception to investigate*, not a confirmed loss. Severity is a triage band on the amount (low < 10, medium 10-100, high >= 100 BRL), not a loss estimate. Click an order_id in the queue to drill down (it sets the **Order ID** filter), then use the order tiles below. Synthetic findings are on the SIMULATED tab only.", row: 0, col: 0, w: 24, h: 3}
+      - {tab: observed, question: B02_severity_distribution, row: 3, col: 0, w: 8, h: 6}
+      - {tab: observed, question: B01_findings_summary, row: 3, col: 8, w: 16, h: 6}
+      - {tab: observed, question: B03_findings_queue, row: 9, col: 0, w: 24, h: 10}
+      - {tab: observed, question: B04_exception_rate_by_payment_and_instalments, row: 19, col: 0, w: 12, h: 6}
+      - {tab: observed, question: B05_payments_without_items_by_status, row: 19, col: 12, w: 12, h: 6}
+      - {tab: observed, question: B06_lifecycle_findings_by_rule, row: 25, col: 0, w: 24, h: 5}
+      - {tab: observed, text: "### Order drill-down\nSet the **Order ID** filter (click an order in the queue). The tiles below show every finding for that order and the underlying evidence: reconciliation arithmetic, lifecycle timestamps, item rows and payment rows. Clicking a seller or category in the item rows sets the seller/category drill-down filters.", row: 30, col: 0, w: 24, h: 2}
+      - {tab: observed, question: B07_order_findings, row: 32, col: 0, w: 24, h: 4}
+      - {tab: observed, question: B08_order_reconciliation, row: 36, col: 0, w: 24, h: 3}
+      - {tab: observed, question: B09_order_timeline, row: 39, col: 0, w: 24, h: 3}
+      - {tab: observed, question: B10_order_items, row: 42, col: 0, w: 14, h: 5}
+      - {tab: observed, question: B11_order_payments, row: 42, col: 14, w: 10, h: 5}
+      - {tab: observed, text: "### Seller and category drill-down\nSet **Seller ID** or **Category to drill into**. A finding is on the ORDER, not on a seller or product: an order with several sellers appears for each of them, and a flagged order is not evidence of seller fault.", row: 47, col: 0, w: 24, h: 2}
+      - {tab: observed, question: B12_seller_profile, row: 49, col: 0, w: 24, h: 3}
+      - {tab: observed, question: B13_seller_affected_orders, row: 52, col: 0, w: 12, h: 6}
+      - {tab: observed, question: B14_category_affected_orders, row: 52, col: 12, w: 12, h: 6}
+      - {tab: simulated, text: "## SIMULATED DATA: SYNTHETIC LEDGER, NOT OLIST\nEverything on this tab comes from a synthetic ledger generated by `blackbox sim generate` with deliberately injected anomalies. It is **never** evidence about Olist, amounts are in **synthetic currency units (not BRL)**, and detection quality here measures recovery of *injected* patterns, not real-world performance. The detection rules never read the ground-truth labels; only the evaluation tiles do.", row: 0, col: 0, w: 24, h: 3}
+      - {tab: simulated, question: S01_sim_run_info, row: 3, col: 0, w: 10, h: 5}
+      - {tab: simulated, question: S04_sim_evaluation_metrics, row: 3, col: 10, w: 14, h: 5}
+      - {tab: simulated, question: S02_sim_findings_by_rule, row: 8, col: 0, w: 12, h: 6}
+      - {tab: simulated, question: S06_sim_outcomes_by_rule, row: 8, col: 12, w: 12, h: 6}
+      - {tab: simulated, question: S05_sim_exposure_truth_vs_detected, row: 14, col: 0, w: 24, h: 4}
+      - {tab: simulated, question: S03_sim_findings_queue, row: 18, col: 0, w: 24, h: 10}
+
+  C_operational:
+    name: "C. Operational Intelligence"
+    description: >
+      Seller, category, freight, delivery, geography, customer and payment patterns on OBSERVED Olist data. Descriptive and peer-relative views;
+      correlation is not causation, and a gap to peers is not seller fault.
+    tabs:
+      - {key: sellers, name: "Sellers", evidence_scope: [observed]}
+      - {key: categories, name: "Categories and freight", evidence_scope: [observed]}
+      - {key: delivery, name: "Delivery and geography", evidence_scope: [observed]}
+      - {key: customers, name: "Customers and payments", evidence_scope: [observed]}
+    filters: [start_date, end_date, customer_state, seller_state, category, min_orders]
+    cards:
+      - {tab: sellers, text: "**OBSERVED Olist data.** Rates are descriptive. A gap to same-state peers is *not* seller fault and not a statistical test (see `blackbox analyze`). Sellers under the sample-size floor are excluded, not cleared. Seller tables are not date-filtered.", row: 0, col: 0, w: 24, h: 2}
+      - {tab: sellers, question: C01_seller_scorecard, row: 2, col: 0, w: 24, h: 8}
+      - {tab: sellers, question: C02_seller_vs_state_peers, row: 10, col: 0, w: 24, h: 8}
+      - {tab: sellers, question: C03_seller_cancel_vs_late, row: 18, col: 0, w: 12, h: 7}
+      - {tab: sellers, question: C04_seller_state_summary, row: 18, col: 12, w: 12, h: 7}
+      - {tab: categories, text: "**OBSERVED Olist data.** Freight burden is high where goods are cheap; it does not show inefficient logistics. An order with several categories counts once per category.", row: 0, col: 0, w: 24, h: 2}
+      - {tab: categories, question: C05_category_scorecard, row: 2, col: 0, w: 24, h: 8}
+      - {tab: categories, question: C06_category_freight_burden, row: 10, col: 0, w: 12, h: 7}
+      - {tab: categories, question: C07_freight_by_route_and_weight, row: 10, col: 12, w: 12, h: 7}
+      - {tab: delivery, text: "**OBSERVED Olist data.** Late = delivered on a later calendar date than the estimate. Associations with review scores are not causes. States with few orders are noisy: use the minimum-orders floor.", row: 0, col: 0, w: 24, h: 2}
+      - {tab: delivery, question: C08_late_rate_by_state, row: 2, col: 0, w: 12, h: 7}
+      - {tab: delivery, question: C09_median_delivery_days_by_state, row: 2, col: 12, w: 12, h: 7}
+      - {tab: delivery, question: C10_review_by_delay_band, row: 9, col: 0, w: 12, h: 7}
+      - {tab: delivery, question: C11_cancellation_by_state_with_uncertainty, row: 9, col: 12, w: 12, h: 7}
+      - {tab: customers, text: "**OBSERVED Olist data.** customer_unique_id identifies a person (customer_id is order-scoped). NULL retention = not yet observable. Payment-mix views cover orders that have payment rows.", row: 0, col: 0, w: 24, h: 2}
+      - {tab: customers, question: C12_cohort_retention, row: 2, col: 0, w: 24, h: 8}
+      - {tab: customers, question: C13_repeat_purchase_distribution, row: 10, col: 0, w: 12, h: 6}
+      - {tab: customers, question: C14_payment_method_mix, row: 10, col: 12, w: 12, h: 6}

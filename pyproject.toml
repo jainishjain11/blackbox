@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "project-blackbox"
-version = "0.1.0"
-description = "Enterprise revenue leakage intelligence - evidence-led analytics on the public Olist dataset (Phase 1: foundation)."
+version = "0.3.0"
+description = "Enterprise revenue leakage intelligence - evidence-led analytics on the public Olist dataset (Phases 1-3)."
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
@@ -14,6 +14,7 @@ dependencies = [
     "scipy>=1.11",
     "psycopg[binary]>=3.1",
     "python-dotenv>=1.0",
+    "pyyaml>=6.0",
 ]
 
 [project.optional-dependencies]

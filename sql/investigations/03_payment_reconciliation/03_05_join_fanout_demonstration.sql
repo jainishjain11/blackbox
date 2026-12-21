@@ -7,6 +7,10 @@
 -- denominators: none
 -- assumptions: correct = payments aggregated per order; naive = SUM over item x payment row pairs.
 -- caveats: purely a method demonstration; the naive figures must never be used as results.
+-- methodology: Compute totals twice: from order-grain aggregates and from a direct item x payment join; report the inflation.
+-- exposure_method: Not applicable: method demonstration. The inflated totals must never be used as results.
+-- affected_records: Not applicable: method demonstration.
+-- next_step: Keep order-grain aggregation in every new model; the singular dbt tests guard it.
 -- evidence_class: observed
 -- depends_on: staging.stg_order_items, staging.stg_order_payments
 with correct as (

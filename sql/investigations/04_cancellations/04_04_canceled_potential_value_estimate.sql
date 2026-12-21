@@ -7,6 +7,10 @@
 -- denominators: orders in the status
 -- assumptions: potential value = SUM(price + freight) of the order's item rows.
 -- caveats: ESTIMATE, NOT LOSS. Cancellation can be legitimate, goods may be resold, and orders without item rows (many canceled ones) have unknown value, so this UNDERSTATES the total. Overlaps the reconciliation exceptions; never add to them.
+-- methodology: Sum item price + freight over canceled or unavailable orders that have item rows; report how much of the population has a known value.
+-- exposure_method: ESTIMATE: potential sales value = SUM(price + freight) of item rows of canceled/unavailable orders. Not a loss; understates the total because orders without item rows have unknown value; overlaps the observed rows, so never add them.
+-- affected_records: Canceled and unavailable orders that have item rows.
+-- next_step: Establish what happens to the payments recorded on canceled and unavailable orders (see 02_03) before treating any value as at risk.
 -- evidence_class: estimate
 -- depends_on: intermediate.int_order_reconciliation
 select

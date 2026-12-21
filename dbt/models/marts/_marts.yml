@@ -34,3 +34,50 @@ models:
       - name: additive_group
         data_tests:
           - accepted_values: {arguments: {values: [observed_reconciliation, estimate_non_additive]}}
+  - name: mart_monthly_kpis
+    description: >
+      THE single source of truth for dashboard KPIs. Grain (purchase_month, customer_state); every column is additive (counts and sums);
+      ratios are computed as ratio of sums in the dashboard queries. Observed Olist data only (BRL).
+    data_tests:
+      - unique_combination_of_columns: {arguments: {combination_of_columns: [purchase_month, customer_state]}}
+      - expression_is_true:
+          arguments:
+            expression: >
+              reconciled_orders + overpaid_orders + underpaid_orders = reconcilable_orders
+              and reconcilable_orders + payment_without_items_orders + items_without_payment_orders + no_items_no_payments_orders = orders
+              and late_orders <= on_time_eligible_orders and canceled_orders + unavailable_orders <= orders
+  - name: mart_seller_peer_comparison
+    description: "Descriptive comparison of each seller with the median of its same-state peers. Not a statistical test, not a judgement."
+    columns:
+      - name: seller_id
+        data_tests: [not_null, unique]
+      - name: comparison_status
+        data_tests:
+          - accepted_values: {arguments: {values: [compared, insufficient_sample, insufficient_peers]}}
+    data_tests:
+      - expression_is_true: {arguments: {expression: "(comparison_status = 'compared') = (cancellation_gap_pp is not null or late_rate_gap_pp is not null or review_score_gap is not null)"}}
+  - name: mart_leakage_findings
+    description: >
+      The analyst work queue for OBSERVED Olist data. One row per (order, rule). A finding is an exception to investigate, not a confirmed loss.
+      amount_at_issue_brl exists only for the four mutually exclusive reconciliation rules.
+    columns:
+      - name: finding_id
+        data_tests: [not_null, unique]
+      - name: order_id
+        data_tests:
+          - not_null
+          - relationships: {arguments: {to: ref('stg_orders'), field: order_id}}
+      - name: severity
+        data_tests:
+          - accepted_values: {arguments: {values: [info, low, medium, high]}}
+      - name: evidence_class
+        data_tests:
+          - accepted_values: {arguments: {values: [observed]}}
+      - name: finding_category
+        data_tests:
+          - accepted_values: {arguments: {values: [reconciliation, lifecycle, payment_data]}}
+      - name: explanation
+        data_tests: [not_null]
+    data_tests:
+      - expression_is_true: {arguments: {expression: "(finding_category = 'reconciliation') = (amount_at_issue_brl is not null)"}}
+      - expression_is_true: {arguments: {expression: "(amount_at_issue_brl is null) = (severity = 'info')"}}

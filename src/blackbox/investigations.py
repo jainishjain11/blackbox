@@ -20,7 +20,8 @@ from blackbox.errors import ConfigError
 
 log = logging.getLogger(__name__)
 REQUIRED_KEYS = ("id", "title", "business_question", "why_it_matters", "grain", "metrics", "denominators",
-                 "assumptions", "caveats", "evidence_class", "depends_on")
+                 "assumptions", "caveats", "methodology", "exposure_method", "affected_records", "next_step",
+                 "evidence_class", "depends_on")
 EVIDENCE_CLASSES = ("observed", "estimate", "simulated")
 HEADER_RE = re.compile(r"^--\s*([a-z_]+):\s*(.*)$")
 

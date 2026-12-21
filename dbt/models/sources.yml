@@ -24,3 +24,6 @@ sources:
       - {name: sim_settlements}
       - {name: sim_refunds}
       - {name: sim_anomaly_labels}
+      - {name: sim_detections, description: "SYNTHETIC. Written by `blackbox sim detect --persist` / `sim evaluate`."}
+      - {name: sim_evaluation_metrics}
+      - {name: sim_evaluation_run}

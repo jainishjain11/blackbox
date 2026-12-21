@@ -126,7 +126,10 @@ def render_investigations_catalog(sql_dir: Path) -> str:
         out += [f"### {inv.id}", "", f"**{m['title']}**  (evidence class: `{m['evidence_class']}`)", "",
                 f"- **Business question:** {m['business_question']}", f"- **Why it matters:** {m['why_it_matters']}",
                 f"- **Grain:** {m['grain']}", f"- **Metrics:** {m['metrics']}", f"- **Denominators:** {m['denominators']}",
-                f"- **Assumptions:** {m['assumptions']}", f"- **Caveats:** {m['caveats']}", f"- **Depends on:** {m['depends_on']}", ""]
+                f"- **Detection methodology:** {m['methodology']}", f"- **Exposure calculation:** {m['exposure_method']}",
+                f"- **Affected records:** {m['affected_records']}",
+                f"- **Assumptions:** {m['assumptions']}", f"- **Caveats:** {m['caveats']}",
+                f"- **Recommended next step:** {m['next_step']}", f"- **Depends on:** {m['depends_on']}", ""]
     return "\n".join(out) + "\n"
 
 

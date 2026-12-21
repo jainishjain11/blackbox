@@ -7,6 +7,10 @@
 -- denominators: none
 -- assumptions: overdue = paid_date + P95 of observed settlement lag (derived from settled orders) is before the run's as-of date; duplicate = settlement_id repeated beyond its first row.
 -- caveats: SYNTHETIC DATA ONLY. Orders inside the lag window are legitimately unsettled and are not flagged. The P95 lag means about 5% of legitimately slow settlements can be flagged.
+-- methodology: SYNTHETIC ledger: overdue = payment older than the P95 of observed settlement lag with no settlement row; duplicate = settlement_id repeated.
+-- exposure_method: SIMULATED: gross receivable of unsettled orders; net amount of repeated settlement rows (synthetic currency units).
+-- affected_records: Rows of simulation.sim_detections for these rules.
+-- next_step: Check how many legitimately slow settlements the P95 cutoff flags (false positives) in the evaluation.
 -- evidence_class: simulated
 -- depends_on: simulation.sim_payments, simulation.sim_settlements, simulation.sim_run_metadata
 with meta as (select (select value::date from simulation.sim_run_metadata where key = 'as_of_date') as as_of),

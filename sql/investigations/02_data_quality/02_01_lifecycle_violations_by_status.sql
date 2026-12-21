@@ -7,6 +7,10 @@
 -- denominators: orders in the status
 -- assumptions: expected order is purchase <= approval <= carrier handoff <= customer delivery (an assumption the data partly contradicts).
 -- caveats: the data cannot say WHY (clock skew, backfilled events, system differences); this query only counts.
+-- methodology: Pairwise timestamp comparisons (flags derived in stg_orders), counted per order status.
+-- exposure_method: Not applicable: data-quality counts with no amount.
+-- affected_records: Orders with lifecycle findings (rules LIFE-*) in the Leakage Investigation queue.
+-- next_step: Ask the data owner how lifecycle timestamps are captured; until then treat durations of flagged orders as unreliable.
 -- evidence_class: observed
 -- depends_on: staging.stg_orders
 select

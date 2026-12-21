@@ -7,6 +7,10 @@
 -- denominators: customers in the cohort
 -- assumptions: a customer is active in a month if they have a non-canceled, non-unavailable order that month. NULL = that month is not yet observable (beyond the data window); 0 = observable and nobody returned.
 -- caveats: retention is measured by calendar month, not by 30-day windows.
+-- methodology: Monthly first-purchase cohorts; active customers at +1, +2, +3 and +6 months; unobservable months are NULL.
+-- exposure_method: Not applicable: descriptive result with no monetary amount.
+-- affected_records: Not applicable: aggregate result (no individual records).
+-- next_step: Do not compare cohorts with unequal observation windows.
 -- evidence_class: observed
 -- depends_on: marts.mart_customer_cohorts, staging.stg_orders
 with last_month as (select max(purchase_month) as lm from staging.stg_orders),

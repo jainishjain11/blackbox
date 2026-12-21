@@ -7,6 +7,10 @@
 -- denominators: item value of the cell
 -- assumptions: seller_state vs customer_state is a coarse proxy for distance; weight bands are descriptive bins on product_weight_g.
 -- caveats: association only; mix of products differs between cells (heavier items are not the same goods as light ones).
+-- methodology: Ratio of sums of freight to item value by same-state vs cross-state and weight band.
+-- exposure_method: Not applicable: descriptive result with no monetary amount.
+-- affected_records: Items in the route and weight cell.
+-- next_step: Compare with distance data if obtained (not used in this project).
 -- evidence_class: observed
 -- depends_on: marts.mart_freight_analysis
 select

@@ -1,181 +1,150 @@
-# Project BlackBox - Enterprise Revenue Leakage Intelligence
+# Project BlackBox: Enterprise Revenue Leakage Intelligence
 
-An evidence-led analytics project built on the public **Olist Brazilian e-commerce dataset**. It investigates
-order-to-payment reconciliation, cancellations, freight and logistics, and seller/product behaviour, and tests
-anomaly detection on a **separate, clearly labelled synthetic ledger**.
+An evidence-led analytics and investigation platform built on the public **Olist Brazilian e-commerce dataset**. It reconciles payments with item value, tests the consistency of order lifecycles, surfaces operational patterns,
+and presents everything in four Metabase dashboards, while being strict about what the data can and cannot prove. A separate **synthetic ledger** with injected anomalies measures the detection logic, because Olist contains no refunds, settlements or costs.
 
-> **Current status: Phase 2 of 3 complete (analysis layer); Phase 3 (dashboards) not started.**
-> Phase 1 built the foundation (profiling, lossless raw loading, quality checks). Phase 2 added: verification of the schema against
-> real files, **dbt** staging/intermediate/marts with financially correct payment reconciliation, **29 SQL investigations**,
-> statistical and peer-relative analysis, a **separate synthetic ledger** with controlled anomaly injection and ground-truth
-> evaluation, and explicit exposure calculations. There are **no dashboards** yet.
-> Findings: [docs/phase2_findings.md](docs/phase2_findings.md) - tests and limits: [docs/phase2_verification.md](docs/phase2_verification.md).
-> Real-data findings describe **one public copy** of the files, not a verified Kaggle download ([docs/data_verification.md](docs/data_verification.md)).
+> **Status: all three phases are built; final end-to-end validation in your environment is pending.**
+> The pipeline (load, dbt, investigations, analysis, simulation) was executed end to end in a build environment: **259 automated tests pass** and a 16-step validation script passes.
+> The Metabase dashboards are **designed and every question's SQL is validated against PostgreSQL, but the dashboards have not yet been built or viewed in Metabase**, and there are **no screenshots yet** (see [docs/limitations.md](docs/limitations.md)).
+> Real-data figures describe **one public copy of the files**, not a checksum-verified Kaggle download ([docs/data_verification.md](docs/data_verification.md)).
 
-## What the data can and cannot show
+## The problem
+When what customers paid does not match what was sold, it is tempting to call the gap "revenue leakage". This project asks how far public order-level data can support that claim, and builds the tooling an analyst needs to investigate exceptions **without overclaiming**:
+a reconciliation difference is an *exception to investigate*, not a loss; a canceled order is not lost revenue; an anomaly score is not proof of wrongdoing.
 
-Olist has orders, items, payments, customers, sellers, products and reviews. It does **not** contain a refund
-ledger, product costs, advertising spend, settlement records or profit statements. So:
+## What it does
+- **Verifies before modelling**: 22 reproducible checks test every assumption about the files (Phase 2 refuted 9 of them and corrected the registry).
+- **Models with dbt**: lossless raw layer, staging with lifecycle *flags* instead of repairs, order-grain aggregation **before** joining (a direct items-to-payments join inflated total payments by 26.9%).
+- **Proves the money**: an independent Python/`Decimal` re-implementation agrees with dbt to the centavo; mutation tests show the tests catch fan-out joins.
+- **Investigates**: 29 SQL investigations, each with question, grain, denominators, methodology, exposure formula, assumptions, limitations and next step; statistical and peer-relative analysis with false-discovery control.
+- **Tests detection honestly**: a synthetic ledger with six injected anomaly types and legitimate look-alikes; rules never read the labels; precision, recall, F1 and false-positive rate over 10 seeds with sensitivity sweeps.
+- **Presents**: four dashboards with a single metric layer, an investigation work-queue with explanations and drill-down, and strict separation of *observed*, *estimated* and *simulated* evidence.
 
-- Findings from real data are limited to things the files actually contain (payment vs item+freight totals,
-  cancellations, delivery timing, freight ratios, seller/category patterns). Values are in **BRL**.
-- Refund, settlement, cost and margin leakage can only be **simulated**, in the `simulation` schema, always labelled synthetic.
-- A cancelled order is not automatically lost revenue; a payment difference is not automatically a loss; an
-  anomaly score is not proof of wrongdoing. This is anomaly detection / investigation support, not fraud detection.
+## Architecture
+```mermaid
+flowchart LR
+    CSV["Olist CSVs"] --> RAW[("raw<br/>lossless")]
+    RAW --> DBT["dbt Core"]
+    DBT --> MARTS[("staging, intermediate, marts")]
+    SYN["synthetic ledger<br/>SIMULATED"] --> SIM[("simulation")]
+    MARTS --> SQL["29 SQL investigations<br/>+ statistical analysis"]
+    MARTS --> MB["Metabase CE<br/>read-only role"]
+    SIM --> MB
+    MB --> D["4 dashboards"]
+```
+Full diagrams (pipeline, dbt lineage, semantic layer, evidence separation, investigation workflow): [docs/architecture.md](docs/architecture.md).
 
-## Stack
+## The four dashboards
+| | Dashboard | What it is for |
+|---|---|---|
+| A | **Executive Intelligence** | KPIs, reconciliation, cancellation, delivery, freight; observed buckets with a total labelled *"NOT a loss"* and a separate ESTIMATE tile |
+| B | **Leakage Investigation** | triaged work queue (severity, rule, plain-language explanation), drill-down to orders, payments, sellers, categories; separate **SIMULATED** tab |
+| C | **Operational Intelligence** | sellers (peer comparison), categories, freight, delivery and geography, customers, payments |
+| D | **Investigation Reports** | one block per investigation (method, exposure calculation, assumptions, limits, next step) beside its live result |
 
-PostgreSQL 16 (warehouse) - Python + pandas + SciPy + psycopg 3 - **dbt Core 1.12 + dbt-postgres** - pgAdmin (GUI) - Docker Compose
-(optional) - Metabase Community Edition (Phase 3, optional, free).
+Guide: [docs/dashboards.md](docs/dashboards.md) | build sheet: [docs/dashboard_inventory.md](docs/dashboard_inventory.md) | metric definitions: [docs/metric_glossary.md](docs/metric_glossary.md)
+
+### Screenshots (placeholders: not captured yet)
+Screenshots require the dashboards running in Metabase. They are **not included and not mocked up**. Capture them with [docs/screenshot_checklist.md](docs/screenshot_checklist.md), then enable the lines below.
+
+| | Placeholder | Expected file |
+|---|---|---|
+| 1 | `[PLACEHOLDER]` Executive overview | `docs/images/01_executive_overview.png` |
+| 2 | `[PLACEHOLDER]` Leakage queue with explanations | `docs/images/03_leakage_queue.png` |
+| 3 | `[PLACEHOLDER]` Order drill-down | `docs/images/04_leakage_order_drilldown.png` |
+| 4 | `[PLACEHOLDER]` SIMULATED tab | `docs/images/06_leakage_simulated_tab.png` |
+
+<!-- Enable after capturing:
+![Executive overview](docs/images/01_executive_overview.png)
+![Leakage queue](docs/images/03_leakage_queue.png)
+![Order drill-down](docs/images/04_leakage_order_drilldown.png)
+![Simulated tab](docs/images/06_leakage_simulated_tab.png)
+-->
+
+## What the analysis found (observed, on the public copy analysed; BRL)
+Full list with caveats: [docs/phase2_findings.md](docs/phase2_findings.md). None of these is a confirmed loss.
+- **99.69%** of 98,665 comparable orders reconcile within one centavo; **303 do not** (264 overpaid, 39 underpaid; net +2,871.06). Exceptions concentrate in credit-card orders with many instalments (association only).
+- **775 orders have payments (162,591.95) but no item rows**: 98% of the 166,004.63 total in dispute. The data cannot say whether it was refunded or the items are missing from the extract.
+- **1.4%** of orders have contradictory lifecycle timestamps (cause unknown); their durations are blanked, not repaired.
+- Orders delivered 8+ days late average a review score of 1.69 versus 4.28 on time (association, not cause).
+- A leave-one-out peer test flagged **no seller**.
+- **Simulated** (synthetic ledger, never Olist): detection results measure recovery of *injected* anomalies only; recall of 100% for two rules reflects how extreme the injections were.
 
 ## Quick start
+Prerequisites: Python 3.10+, and Docker Desktop **or** a local PostgreSQL 14+. Windows/PowerShell guide: [docs/setup_windows.md](docs/setup_windows.md).
 
-Prerequisites: Python 3.10+, and either Docker Desktop **or** a local PostgreSQL 14+ you can log into.
-
-### 1. Python environment
-
-macOS / Linux:
-```bash
-python -m venv .venv && source .venv/bin/activate
-pip install -r requirements-dev.txt
-pip install -e .
-```
-Windows PowerShell:
 ```powershell
 python -m venv .venv
-.venv\Scripts\Activate.ps1      # if blocked: Set-ExecutionPolicy -Scope Process RemoteSigned
+.venv\Scripts\Activate.ps1              # if blocked: Set-ExecutionPolicy -Scope Process RemoteSigned
 pip install -r requirements-dev.txt
 pip install -e .
+Copy-Item .env.example .env             # then edit: choose YOUR OWN passwords; never commit .env
+. .\scripts\load-env.ps1                # load .env into this session (needed by dbt)
+python -m pytest -q                     # no database or dataset needed
+docker compose up -d postgres           # see docs/docker_postgres.md
+# place the 9 Olist CSVs in data\raw\olist\  (https://www.kaggle.com/datasets/olistbr/brazilian-ecommerce)
+.\scripts\validate-all.ps1              # the whole pipeline, step by step, stopping at the first failure
 ```
-
-### 2. Configuration
-```bash
-cp .env.example .env            # PowerShell: Copy-Item .env.example .env
-```
-Edit `.env` and set your own `POSTGRES_PASSWORD`. Never commit `.env` or share the password.
-`python -m blackbox config` shows what the tools will use (password masked).
-
-### 3. Run the tests (no database, no dataset needed)
-```bash
-python -m pytest
-```
-
-### 4. Start PostgreSQL
-
-**Option A - Docker (provided):**
-```bash
-docker compose up -d postgres
-docker compose ps               # wait for "healthy"
-```
-**Option B - your own PostgreSQL:** create a database and user matching `.env`
-(`CREATE ROLE blackbox LOGIN PASSWORD '...'; CREATE DATABASE blackbox OWNER blackbox;`).
-
-> **Port clash:** if a local PostgreSQL already uses 5432, set `POSTGRES_PORT=5433` in `.env` *before*
-> `docker compose up`, and connect to 5433. Do not run two servers on one port.
-
-```bash
-python -m blackbox db check     # confirms connectivity
-python -m blackbox db init      # creates schemas raw/staging/intermediate/marts/simulation + raw tables
-```
-pgAdmin connection steps: [docs/pgadmin.md](docs/pgadmin.md).
-
-### 5. Get the dataset (manual, once)
-Download from <https://www.kaggle.com/datasets/olistbr/brazilian-ecommerce>, extract the 9 CSV files into
-`data/raw/olist/` (details in [data/README.md](data/README.md)). The dataset is git-ignored and must not be committed.
-
-```bash
-python -m blackbox inventory    # which expected files are present?
-python -m blackbox profile      # read-only profile -> reports/profiling/source_profile.{json,md}
-python -m blackbox ingest       # load into raw.* (refuses to overwrite existing data)
-python -m blackbox quality      # database quality diagnostics -> reports/quality/
-```
-Missing files produce instructions, not stack traces. Try the commands on the synthetic fixtures first:
-`python -m blackbox profile --data-dir tests/fixtures/olist_mini`.
-
-
-### 6. Phase 2: verify, model, investigate, analyse, simulate
-```bash
-python -m blackbox verify-data          # tests every schema assumption against the loaded data (reports/verification/)
-export DBT_PROFILES_DIR=dbt             # PowerShell: $env:DBT_PROFILES_DIR="dbt"
-dbt build --project-dir dbt --exclude tag:simulation     # staging -> intermediate -> marts, with tests
-python -m blackbox verify-recon         # independent Python/Decimal re-computation of the reconciliation vs dbt
-python -m blackbox sql run              # the 29 SQL investigations -> reports/investigations/*.csv
-python -m blackbox analyze              # statistical + peer-relative analysis of the real marts
-python -m blackbox sim generate         # SYNTHETIC ledger with injected anomalies (schema `simulation`)
-dbt build --project-dir dbt --select tag:simulation       # simulation-only models and tests
-python -m blackbox sim evaluate --seeds 10 --sweep        # precision / recall / F1 / FPR vs ground truth
-```
-dbt reads the same `POSTGRES_*` variables as the CLI (export them or load your `.env`); expect `WARN=2` from the two documented
-source-data tests. Install everything with `pip install -r requirements-dev.txt` (dbt is pinned to a stable release).
+macOS/Linux: `python -m venv .venv && source .venv/bin/activate`, `cp .env.example .env`, then `sh scripts/validate-all.sh` (this script was executed in the build environment).
+The consolidated final validation, including Metabase, is [docs/final_validation_checklist.md](docs/final_validation_checklist.md). Metabase: [docs/metabase_setup.md](docs/metabase_setup.md). Problems: [docs/troubleshooting.md](docs/troubleshooting.md).
 
 ## Command reference
-
 | Command | Purpose |
 |---|---|
-| `blackbox config` | Show resolved settings (password masked) |
-| `blackbox inventory [--data-dir D] [--tables ...]` | Expected vs discovered files |
-| `blackbox profile [--format json\|md\|both] [--output-dir D] [--no-report]` | Row counts, columns, null %, duplicates, inferred vs declared types, distributions. Read-only |
-| `blackbox db check \| init \| export-ddl [--check]` | Connectivity / create schemas+tables (never drops) / write `sql/ddl` |
-| `blackbox ingest [--mode fail\|skip\|replace] [--allow-missing] [--tables ...]` | CSV -> `raw` schema |
-| `blackbox quality [--fail-on fail\|warn\|never]` | Required columns, key NULLs/uniqueness, orphans, duplicates, type conformance, load audit |
-| `blackbox docs generate [--check]` | Regenerate data dictionary, ER diagram and investigation catalog |
-| `blackbox verify-data` | 22 assumption checks against the loaded raw data: CONFIRMED / REFUTED / OBSERVED, with file hashes |
-| `blackbox verify-recon` | Independent CSV/`Decimal` reconciliation compared with dbt, to the centavo |
-| `blackbox sql list \| run [--only ID] [--area 03]` | Validate and run the SQL investigations; one CSV each |
-| `blackbox analyze` | IQR / robust-z / leave-one-out binomial + FDR / trailing-baseline analysis of the real marts |
-| `blackbox sim generate \| detect \| evaluate` | SYNTHETIC ledger: generate, run detection rules, score against ground truth (`--seeds`, `--sweep`, `--severity`) |
+| `blackbox config` / `db check` / `db init` | settings (passwords masked), connectivity, schemas and raw tables |
+| `blackbox inventory` / `profile` / `ingest` / `quality` | Phase 1: files, read-only profile, atomic lossless load, quality diagnostics |
+| `blackbox verify-data` | 22 assumption checks on the loaded data, with file hashes |
+| `dbt build --project-dir dbt ...` | staging, intermediate, marts, tests (`--exclude tag:simulation` before the ledger exists) |
+| `blackbox verify-recon` | independent Decimal reconciliation vs dbt |
+| `blackbox sql list \| run` | the 29 SQL investigations |
+| `blackbox analyze` | IQR, robust z, leave-one-out peer test + FDR, trailing baselines |
+| `blackbox sim generate \| detect [--persist] \| evaluate` | SYNTHETIC ledger, detection, ground-truth evaluation (`--seeds`, `--sweep`, `--severity`) |
+| `blackbox db grant-reader` | read-only role for Metabase (no access to `raw`) |
+| `blackbox dashboards validate [--run-sql]` / `inventory` / `provision` | validate and execute the Metabase assets; generate the build sheet; *experimental* API provisioning |
+| `blackbox docs generate [--check]` | data dictionary, ER diagram, investigation catalog |
 
-Exit codes: `0` ok - `1` checks/load failed - `2` setup problem (config, missing files, unreachable DB, bad CSV).
-`make` targets exist for macOS/Linux; on Windows use the commands above.
-
-## Design rules (Phase 1)
-
-- **Raw is lossless.** Every column is `TEXT`; the only change is empty field -> `NULL`. Types are applied in Phase 2 staging.
-- **Atomic loads.** Each table loads in one transaction; a bad file leaves the table untouched. All headers are
-  validated before the database is touched. `--mode replace` is the only way to overwrite.
-- **Source files are never modified** (tests assert byte-identical files after profiling and ingestion).
-- **One source of truth:** `src/blackbox/olist_schema.py` drives ingestion, profiling, quality checks, DDL, data
-  dictionary and ER diagram. Generated files are drift-tested.
-- **Declared, not verified.** Column lists, keys and relationships come from the dataset description and are
-  **not yet verified against the real files**; see [docs/data_dictionary.md](docs/data_dictionary.md).
+Exit codes: `0` ok, `1` checks/load failed, `2` setup problem.
 
 ## Repository layout
-
 ```
-src/blackbox/        config, registry, profiling, ingestion, quality, verification, investigations, CLI
-src/blackbox/analysis/    statistical primitives and the real-data anomaly analysis
-src/blackbox/simulation/  synthetic ledger: generator, injector, detection rules, evaluation
-dbt/                 dbt project: staging, intermediate, marts, simulation models + tests
-sql/investigations/  29 SQL business investigations with structured headers
-sql/ddl/             generated schema + raw table DDL (reference; created by `db init`)
-docs/                methodology, findings, verification logs, data dictionary, ER diagram, investigation catalog, pgAdmin guide
-tests/               unit tests + synthetic fixtures (tests/fixtures/olist_mini) + opt-in integration tests
-data/raw/olist/      place the Olist CSVs here (git-ignored)
-reports/             generated profiling/quality/load reports (git-ignored)
-docker-compose.yml   PostgreSQL (default) and Metabase (opt-in profile `bi`)
+src/blackbox/            CLI, registry, ingestion, verification, investigations
+src/blackbox/analysis/   statistical primitives and the real-data analysis
+src/blackbox/simulation/ synthetic ledger: generator, detection, evaluation, persistence
+src/blackbox/dashboards/ Metabase assets: parsing, validation, inventory, experimental provisioning
+dbt/                     staging, intermediate, marts, simulation models + tests
+sql/investigations/      29 investigations with structured headers; sql/ddl/ generated DDL + reader-role template
+metabase/                questions (SQL), metrics.yml, variables.yml, dashboards.yml
+docs/                    architecture, dashboards, methodology, findings, verification logs, guides, case study
+scripts/                 validate-all (.sh executed, .ps1 not), load-env.ps1
+tests/                   unit tests, synthetic fixtures, opt-in PostgreSQL integration tests
 ```
 
-## Integration tests (optional)
+## Quality
+- **259 automated tests** (214 without a database): schema registry, ingestion atomicity, profiling, reconciliation logic with boundary cases, statistics against hand-computed values, simulation determinism and label integrity, detection rules on a hand-built ledger, dashboard asset validation (including that the validator *catches* planted mistakes), read-only role privileges, and dbt built on fixtures.
+- **dbt**: 31 models, 105 data tests; `WARN=2` are known source-data issues, shown rather than hidden.
+- **Mutation checks**: breaking the tolerance or reintroducing a fan-out join makes the tests fail (generic dbt tests alone would not).
+- Every dashboard question is executed against PostgreSQL in tests, as the read-only role, with and without filters.
 
-They run against a real PostgreSQL and **drop the project schemas**, so they only run when explicitly enabled and
-refuse any database whose name does not end in `_test`:
-```bash
-# create a throwaway DB first, e.g.  CREATE DATABASE blackbox_test OWNER blackbox;
-POSTGRES_DB=blackbox_test BLACKBOX_RUN_INTEGRATION=1 python -m pytest tests/integration
-```
-PowerShell: `$env:POSTGRES_DB="blackbox_test"; $env:BLACKBOX_RUN_INTEGRATION="1"; python -m pytest tests/integration`
+## Documentation
+[Phase 3 summary](docs/phase3.md) | [Architecture](docs/architecture.md) | [Dashboards](docs/dashboards.md) | [Investigation methodology](docs/investigation_methodology.md) | [Methodology and assumptions](docs/methodology.md) |
+[Data provenance and simulation disclosures](docs/provenance_and_simulation.md) | [Data verification](docs/data_verification.md) | [Findings](docs/phase2_findings.md) | [Data dictionary](docs/data_dictionary.md) | [Investigation catalog](docs/investigations.md) |
+[Demo script](docs/demo_walkthrough.md) | [Case study](docs/case_study.md) | [Limitations](docs/limitations.md) | [Handover](PHASE3_HANDOVER.md)
 
-## Troubleshooting
+## Three development phases
+1. **Phase 1 — Foundation & Data Engineering**: single source registry (`src/blackbox/olist_schema.py`), CSV inventory & read-only profiling, lossless `TEXT`-only PostgreSQL `raw` ingestion with load auditing, quality diagnostics, DDL/docs generation, Docker Compose, and unit/integration tests.
+2. **Phase 2 — Analytical Warehouse & Investigation Engine**: 22 schema assumption checks (`verify-data`), `dbt` staging/intermediate/marts layers with order-grain aggregation before joining, independent Python/`Decimal` reconciliation verification, 29 documented SQL investigations, statistical & peer-relative analysis, and a separate `simulation` schema with controlled anomaly injection and precision/recall/F1 evaluation.
+3. **Phase 3 — Business Intelligence & Portfolio Release**: additive KPI layer (`mart_monthly_kpis`), triaged findings queue (`mart_leakage_findings`), peer comparison (`mart_seller_peer_comparison`), read-only `metabase_reader` role, 59 Metabase SQL questions, 24 metrics, 17 filter variables, four dashboard designs, and validation/handover documentation.
 
-| Symptom | Fix |
-|---|---|
-| `Cannot connect to PostgreSQL ...` | Start the DB (`docker compose up -d postgres`), check `.env`, check port clash |
-| `POSTGRES_PASSWORD is not set` | Copy `.env.example` to `.env` and set a password |
-| `N expected source file(s) not found` | Extract the CSVs directly into `data/raw/olist/` (or set `BLACKBOX_DATA_DIR`) |
-| Password rejected after changing `.env` | The Docker volume keeps the first password. `docker compose down -v` resets it **and deletes loaded data** |
-| `... already contains N rows` on ingest | Intentional. Use `--mode replace` to reload or `--mode skip` to keep |
+## Limitations (summary)
+Provenance of the data copy; no refunds/costs/settlements in Olist; no finding is a confirmed loss; severity is a triage band; peer gaps are descriptive; the simulation measures the method, not Olist; **dashboards not yet deployed or screenshotted**; Docker, Windows and Metabase unverified. Full list: [docs/limitations.md](docs/limitations.md).
 
-## Roadmap
+## Future improvements
+- Execute local end-to-end validation against Docker PostgreSQL and capture actual Metabase dashboard screenshots for `docs/images/`.
+- Verify the checksum of a fresh Kaggle Olist download against `docs/data_verification.md`.
+- Add CI workflow (GitHub Actions) to run `pytest` and documentation consistency checks on every push.
 
-- **Phase 1 (done):** foundation. **Phase 2 (done):** verification, dbt models, reconciliation, investigations, statistical analysis, synthetic ledger and evaluation, exposure.
-- **Phase 3 (not started):** Metabase dashboards, metric glossary, case study, demo script, release polish.
+## Stack
+PostgreSQL 16, dbt Core 1.12 (`dbt-postgres` 1.11), Python 3.10+ (pandas, SciPy, psycopg 3, PyYAML), Metabase Community Edition, Docker Compose, Mermaid. No paid BI, LLMs or extra services.
+
+## Data and licence
+The Olist dataset is **not** included or redistributed; download it from Kaggle and check its licence (published for non-commercial use). The code licence is yours to choose before publishing.

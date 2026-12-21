@@ -7,6 +7,10 @@
 -- denominators: customers (customer_unique_id) with at least one non-canceled, non-unavailable order
 -- assumptions: customer_unique_id identifies a person (customer_id is order-scoped); canceled/unavailable orders are not purchases.
 -- caveats: the observation window is bounded, so recent first-time buyers have had little time to return.
+-- methodology: Count non-canceled, non-unavailable orders per customer_unique_id and band them.
+-- exposure_method: Not applicable: descriptive result with no monetary amount.
+-- affected_records: Not applicable: customer-level aggregate.
+-- next_step: Compare with cohort retention (07_02).
 -- evidence_class: observed
 -- depends_on: staging.stg_orders, staging.stg_customers
 with p as (

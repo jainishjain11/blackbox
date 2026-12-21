@@ -7,6 +7,10 @@
 -- denominators: all orders from customers in the state
 -- assumptions: each order is an independent Bernoulli trial (an approximation); z = 1.96; minimum sample = 30 orders.
 -- caveats: ~27 states are compared at 95%, so one or two 'different' verdicts are expected by chance alone (multiple comparisons); state is the CUSTOMER's state, not the seller's.
+-- methodology: Wilson 95% interval of each state's cancellation rate against the national rate; minimum 30 orders.
+-- exposure_method: Not applicable: descriptive result with no monetary amount.
+-- affected_records: Canceled orders for the state.
+-- next_step: Treat a single distinguishable state as a lead, not a result (multiple comparisons); check the seller and product mix in that state.
 -- evidence_class: observed
 -- depends_on: marts.mart_cancellation_analysis
 with s as (

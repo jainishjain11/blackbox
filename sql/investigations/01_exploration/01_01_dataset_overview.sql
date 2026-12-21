@@ -7,6 +7,10 @@
 -- denominators: none (counts)
 -- assumptions: customer_unique_id identifies a person; customer_id is order-scoped (verified).
 -- caveats: counts describe the inspected copy of the files, not necessarily the official dataset.
+-- methodology: Row counts and min/max over the staging models.
+-- exposure_method: Not applicable: descriptive result with no monetary amount.
+-- affected_records: Not applicable: aggregate result (no individual records).
+-- next_step: Compare these counts with the official source description before relying on any ratio.
 -- evidence_class: observed
 -- depends_on: staging.stg_orders, staging.stg_order_items, staging.stg_order_payments, staging.stg_order_reviews, staging.stg_customers, staging.stg_sellers, staging.stg_products
 select

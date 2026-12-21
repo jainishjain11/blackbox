@@ -1,0 +1,165 @@
+# Metric registry: ONE definition per KPI. `expression` (when present) is the canonical SQL and MUST appear verbatim (whitespace-normalised)
+# in every question that lists the metric id in its `metrics:` header, so a KPI cannot silently diverge between dashboards.
+# Ratios are always RATIO OF SUMS over the additive columns of marts.mart_monthly_kpis. Observed Olist data is in BRL; simulated data in
+# SYNTHETIC currency units. dbt models own the underlying logic; Metabase only filters and aggregates.
+metrics:
+  M_ORDERS:
+    name: Orders
+    definition: Number of orders placed (all statuses) in the selected period and states.
+    expression: "sum(orders)"
+    source: marts.mart_monthly_kpis.orders
+    evidence_class: observed
+    caveat: Includes canceled and unavailable orders. The first and last calendar months of the data are sparse.
+  M_ITEM_VALUE:
+    name: Item value (BRL)
+    definition: Sum of item prices over order item rows. Excludes freight. A GMV-like marketplace measure, not Olist revenue.
+    expression: "sum(item_value_brl)"
+    source: marts.mart_monthly_kpis.item_value_brl
+    evidence_class: observed
+    caveat: Orders without item rows contribute 0.
+  M_FREIGHT_RATIO:
+    name: Freight-to-item-value ratio
+    definition: Total freight divided by total item price (ratio of sums).
+    expression: "sum(freight_value_brl) / nullif(sum(item_value_brl), 0)"
+    source: marts.mart_monthly_kpis.freight_value_brl / item_value_brl
+    evidence_class: observed
+    caveat: High where goods are cheap; does not by itself indicate inefficient logistics.
+  M_PAYMENTS_RECORDED:
+    name: Payments recorded (BRL)
+    definition: Sum of payment_value over payment rows of the selected orders (including orders without item rows).
+    expression: "sum(payments_recorded_brl)"
+    source: marts.mart_monthly_kpis.payments_recorded_brl
+    evidence_class: observed
+    caveat: A recorded payment is not necessarily revenue; canceled and unavailable orders have payment rows.
+  M_RECON_RATE:
+    name: Reconciliation rate (%)
+    definition: Share of reconcilable orders (>= 1 item row AND >= 1 payment row) whose payments equal item price + freight within 0.01 BRL.
+    expression: "100.0 * sum(reconciled_orders) / nullif(sum(reconcilable_orders), 0)"
+    source: marts.mart_monthly_kpis.reconciled_orders / reconcilable_orders
+    evidence_class: observed
+    caveat: Orders with payments but no items (or the reverse) are not comparable and are excluded from both numerator and denominator.
+  M_EXCEPTION_ORDERS:
+    name: Reconciliation exceptions (orders)
+    definition: Reconcilable orders paid more or less than item price + freight beyond 0.01 BRL.
+    expression: "sum(overpaid_orders + underpaid_orders)"
+    source: marts.mart_monthly_kpis.overpaid_orders + underpaid_orders
+    evidence_class: observed
+    caveat: An exception is a lead to investigate, not a confirmed loss. The cause is not in the data.
+  M_NET_EXCEPTION_AMOUNT:
+    name: Net exception amount (BRL)
+    definition: Signed sum of differences over exception orders (overpaid minus underpaid).
+    expression: "sum(overpaid_amount_brl) - sum(underpaid_amount_brl)"
+    source: marts.mart_monthly_kpis.overpaid_amount_brl - underpaid_amount_brl
+    evidence_class: observed
+    caveat: Net of two opposite-signed groups; read the gross amounts as well. Not a loss.
+  M_STRUCTURAL_GAP:
+    name: Payments without item rows (BRL)
+    definition: Sum of payments recorded on orders that have no item rows (so they cannot be compared with item value).
+    expression: "sum(payment_without_items_amount_brl)"
+    source: marts.mart_monthly_kpis.payment_without_items_amount_brl
+    evidence_class: observed
+    caveat: Mostly canceled/unavailable orders. The data cannot say whether it was refunded or the items are missing from the extract. NOT evidence of loss.
+  M_CANCEL_RATE:
+    name: Cancellation rate (%)
+    definition: Canceled orders divided by all orders (any status) in the selection.
+    expression: "100.0 * sum(canceled_orders) / nullif(sum(orders), 0)"
+    source: marts.mart_monthly_kpis.canceled_orders / orders
+    evidence_class: observed
+    caveat: "The 'unavailable' status is reported separately and never merged into this rate. A canceled order is not lost revenue."
+  M_UNAVAILABLE_RATE:
+    name: Unavailable rate (%)
+    definition: Orders in status 'unavailable' divided by all orders.
+    expression: "100.0 * sum(unavailable_orders) / nullif(sum(orders), 0)"
+    source: marts.mart_monthly_kpis.unavailable_orders / orders
+    evidence_class: observed
+    caveat: Reported separately from cancellations.
+  M_LATE_RATE:
+    name: Late-delivery rate (%)
+    definition: Delivered orders arriving on a later calendar date than the estimate, over delivered orders with a usable delivery timestamp.
+    expression: "100.0 * sum(late_orders) / nullif(sum(on_time_eligible_orders), 0)"
+    source: marts.mart_monthly_kpis.late_orders / on_time_eligible_orders
+    evidence_class: observed
+    caveat: Orders with contradictory or missing delivery timestamps are excluded from the denominator.
+  M_ON_TIME_RATE:
+    name: On-time delivery rate (%)
+    definition: 100% minus the late-delivery rate, over the same eligible orders.
+    expression: "100.0 * (sum(on_time_eligible_orders) - sum(late_orders)) / nullif(sum(on_time_eligible_orders), 0)"
+    source: marts.mart_monthly_kpis.on_time_eligible_orders - late_orders
+    evidence_class: observed
+    caveat: Measured against the estimate shown to the customer, not a carrier SLA.
+  M_AVG_REVIEW:
+    name: Average review score
+    definition: Mean of each order's latest review score (1-5) over reviewed orders.
+    expression: "sum(review_score_sum)::numeric / nullif(sum(reviewed_orders), 0)"
+    source: marts.mart_monthly_kpis.review_score_sum / reviewed_orders
+    evidence_class: observed
+    caveat: Reviews can be created before delivery; scores are associations, not causes.
+  M_LIFECYCLE_ANOMALY_RATE:
+    name: Lifecycle-anomaly rate (%)
+    definition: Orders with at least one lifecycle contradiction (timestamps out of order, status vs timestamp mismatch) over all orders.
+    expression: "100.0 * sum(lifecycle_anomaly_orders) / nullif(sum(orders), 0)"
+    source: marts.mart_monthly_kpis.lifecycle_anomaly_orders / orders
+    evidence_class: observed
+    caveat: A data-quality indicator; the cause of the contradictions is unknown.
+  M_OBSERVED_EXPOSURE:
+    name: Observed reconciliation exposure (BRL)
+    definition: Overpaid gap + underpaid gap + payments without item rows + items without payment rows. Mutually exclusive buckets, additive.
+    expression: "sum(overpaid_amount_brl) + sum(underpaid_amount_brl) + sum(payment_without_items_amount_brl) + sum(items_without_payment_amount_brl)"
+    source: marts.mart_monthly_kpis (four amount columns); reconciles to marts.mart_olist_exposure_summary
+    evidence_class: observed
+    caveat: A reconciliation-dispute figure, NOT a loss. About 98% of it is payments without item rows. Never add the estimate to it.
+  M_POTENTIAL_CANCELED_VALUE:
+    name: Potential sales value of canceled/unavailable orders (BRL)
+    definition: Sum of item price + freight over canceled or unavailable orders that have item rows.
+    source: marts.mart_payment_reconciliation.expected_amount (status canceled/unavailable)
+    evidence_class: estimate
+    caveat: ESTIMATE, not a loss; understates the total (orders without item rows have unknown value); overlaps the observed buckets; never add them.
+  M_SELLER_CANCEL_RATE:
+    name: Seller cancellation rate (%)
+    definition: Seller's canceled orders over all orders involving the seller (an order with several sellers counts for each).
+    source: marts.mart_seller_performance.cancellation_rate_pct
+    evidence_class: observed
+    caveat: Shown only with a sample-size floor; a gap to peers is not seller fault.
+  M_SELLER_LATE_RATE:
+    name: Seller late-delivery rate (%)
+    definition: Seller's late orders over its on-time-eligible orders.
+    source: marts.mart_seller_performance.late_rate_pct
+    evidence_class: observed
+    caveat: Same attribution rule as the seller cancellation rate.
+  M_ROUTE_FREIGHT_RATIO:
+    name: Route freight-to-item-value ratio
+    definition: Total freight divided by total item price over item rows of a route/weight cell (ratio of sums).
+    expression: "sum(freight_value) / nullif(sum(items_value), 0)"
+    source: marts.mart_freight_analysis.freight_value / items_value
+    evidence_class: observed
+    caveat: Seller state vs customer state is a coarse proxy for distance; product mix differs between cells.
+  M_CATEGORY_FREIGHT_RATIO:
+    name: Category freight-to-item-value ratio
+    definition: Sum of freight over sum of item price for the category (ratio of sums).
+    source: marts.mart_product_category_performance.freight_to_item_value_ratio
+    evidence_class: observed
+    caveat: Category order counts overlap (an order can contain several categories).
+  S_PRECISION:
+    name: "[SIMULATED] Precision"
+    definition: TP / (TP + FP) of a detection rule against injected ground truth, mean over seeds.
+    source: simulation.sim_evaluation_metrics
+    evidence_class: simulated
+    caveat: SYNTHETIC ledger only; measures recovery of injected anomalies, not real-world detection performance.
+  S_RECALL:
+    name: "[SIMULATED] Recall"
+    definition: TP / (TP + FN) of a detection rule against injected ground truth, mean over seeds.
+    source: simulation.sim_evaluation_metrics
+    evidence_class: simulated
+    caveat: Depends strongly on how extreme the injected anomalies are (see the severity sweep).
+  S_FPR:
+    name: "[SIMULATED] False-positive rate"
+    definition: FP / (FP + TN) over all records of the rule's entity.
+    source: simulation.sim_evaluation_metrics
+    evidence_class: simulated
+    caveat: SYNTHETIC ledger only.
+  S_EXPOSURE:
+    name: "[SIMULATED] Exposure (synthetic units)"
+    definition: Per-record exposure formulas (duplicate amount, excess over eligible, unsettled receivable, excess discount/cost vs peers) summed once per record.
+    source: simulation.sim_findings.exposure_amount; simulation.sim_evaluation_metrics (__exposure__)
+    evidence_class: simulated
+    caveat: SYNTHETIC currency units, never BRL; not a net-loss figure.

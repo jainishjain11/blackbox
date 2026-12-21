@@ -7,6 +7,10 @@
 -- denominators: reconcilable orders in the month; trailing rate = exceptions / reconcilable orders over the 3 months ending at the current one
 -- assumptions: month of purchase timestamp.
 -- caveats: months with few orders (edge months) produce unstable rates; compare with the orders column.
+-- methodology: Monthly exception rate among comparable orders with a trailing 3-month rate.
+-- exposure_method: Net signed exception difference per month: observed, not a loss.
+-- affected_records: Reconciliation findings filtered to the month.
+-- next_step: For months with elevated rates look for process or system changes; compare with the monthly deviations from `blackbox analyze`.
 -- evidence_class: observed
 -- depends_on: marts.mart_payment_reconciliation
 with m as (

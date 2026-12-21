@@ -7,6 +7,10 @@
 -- denominators: all orders purchased in the month (any status); trailing rate = canceled / orders over the 3 months ending at the current one
 -- assumptions: 'canceled' and 'unavailable' are separate statuses and are NOT merged.
 -- caveats: edge months are sparse; a canceled order is not automatically lost revenue (see 04_04).
+-- methodology: Canceled and unavailable counts over all orders by purchase month; trailing 3-month rate.
+-- exposure_method: Not applicable here: no amount (see 04_04 for the explicit estimate).
+-- affected_records: Orders in status canceled or unavailable for the month (filter order_status).
+-- next_step: Investigate months departing from the trailing level before attributing any cause.
 -- evidence_class: observed
 -- depends_on: marts.mart_cancellation_analysis
 with m as (

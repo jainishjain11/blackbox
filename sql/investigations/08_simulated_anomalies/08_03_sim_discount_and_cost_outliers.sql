@@ -7,6 +7,10 @@
 -- denominators: paid orders with positive net amount
 -- assumptions: robust z = 0.6745 * (x - median) / max(MAD, floor) within category (Iglewicz-Hoaglin); cutoff 3.5; MAD floors 0.005 (discount) and 0.02 (cost ratio) so tight peer groups do not explode.
 -- caveats: SYNTHETIC DATA ONLY. The cutoff is a conventional constant, not tuned to labels; legitimate promotions and loss-leaders will also be flagged (false positives are expected and measured by `blackbox sim evaluate`).
+-- methodology: SYNTHETIC ledger: robust z-scores (median/MAD) within category (and month for discounts), cutoff 3.5.
+-- exposure_method: SIMULATED: (rate - peer median) x list price; (cost ratio - peer median) x net amount (synthetic currency units).
+-- affected_records: Rows of simulation.sim_detections for these rules.
+-- next_step: Expect false positives from legitimate clearance sales and loss-leaders; see the sensitivity results before drawing conclusions.
 -- evidence_class: simulated
 -- depends_on: simulation.sim_orders
 with base as (

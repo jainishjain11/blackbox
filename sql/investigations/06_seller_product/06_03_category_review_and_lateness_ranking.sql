@@ -7,6 +7,10 @@
 -- denominators: reviewed orders (score), on-time-eligible orders (lateness); an order counts once per category it contains
 -- assumptions: overall mean = review-weighted mean over all categories.
 -- caveats: association only; a low score may reflect the product, not delivery.
+-- methodology: Rank categories by mean review score and late rate (>= 30 orders and >= 30 reviews).
+-- exposure_method: Not applicable: descriptive result with no monetary amount.
+-- affected_records: Orders in the category.
+-- next_step: Check whether low-score categories also show late delivery or high freight burden; do not infer causes.
 -- evidence_class: observed
 -- depends_on: marts.mart_product_category_performance
 with overall as (

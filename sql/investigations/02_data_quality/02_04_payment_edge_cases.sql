@@ -7,6 +7,10 @@
 -- denominators: payment rows of the type
 -- assumptions: none.
 -- caveats: a 'voucher' row of 0 may be a legitimate zero-value voucher; not interpreted here.
+-- methodology: Aggregate payment rows by type; count zero-value, zero-instalment and non-first payment rows.
+-- exposure_method: Not applicable: descriptive result with no monetary amount.
+-- affected_records: Orders with finding PAY-EDGE.
+-- next_step: Confirm with the payment owner whether zero-value voucher rows and 'not_defined' rows are expected.
 -- evidence_class: observed
 -- depends_on: staging.stg_order_payments
 select

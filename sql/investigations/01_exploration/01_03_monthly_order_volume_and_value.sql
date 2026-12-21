@@ -7,6 +7,10 @@
 -- denominators: orders = all orders by purchase month; item value = sum of item prices (freight excluded)
 -- assumptions: calendar month of the purchase timestamp (naive local time); orders without item rows add 0 value.
 -- caveats: the first and last months of the window are partial/sparse (flagged); rolling average uses fewer points at the start.
+-- methodology: Monthly order counts and item value; 3-month trailing average and month-over-month change; sparse edge months flagged.
+-- exposure_method: Not applicable: descriptive result with no monetary amount.
+-- affected_records: Not applicable: aggregate result (no individual records).
+-- next_step: Read trends only on non-edge months; investigate any level shift with 03_04 and 04_01.
 -- evidence_class: observed
 -- depends_on: staging.stg_orders, intermediate.int_order_item_totals
 with monthly as (

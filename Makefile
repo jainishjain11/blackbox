@@ -65,3 +65,19 @@ sim:         ## SYNTHETIC ledger with injected anomalies
 
 sim-eval:    ## precision/recall/F1/FPR over 10 seeds + sensitivity sweep
 	$(PY) -m blackbox sim evaluate --seeds 10 --sweep
+
+# ---- Phase 3 ----
+dashboards-validate:   ## static check of the Metabase assets; add RUN_SQL=1 to also execute every question on the database
+	$(PY) -m blackbox dashboards validate $(if $(RUN_SQL),--run-sql,)
+
+dashboards-docs:       ## regenerate docs/dashboard_inventory.md and docs/metric_glossary.md
+	$(PY) -m blackbox dashboards inventory
+
+grant-reader:          ## read-only database role for Metabase (needs METABASE_READER_PASSWORD)
+	$(PY) -m blackbox db grant-reader
+
+metabase-up:           ## Metabase on http://localhost:3000 (needs Docker)
+	docker compose --profile bi up -d
+
+validate-all:          ## the whole end-to-end validation sequence (see docs/final_validation_checklist.md)
+	sh scripts/validate-all.sh

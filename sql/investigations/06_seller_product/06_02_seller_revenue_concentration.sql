@@ -7,6 +7,10 @@
 -- denominators: total item value across all sellers (price only, freight excluded)
 -- assumptions: item value attributed to the seller on the item row.
 -- caveats: marketplace GMV-like measure, not Olist revenue; sellers with no item value cannot exist here.
+-- methodology: Rank sellers by item value and accumulate shares at top-1/5/10/20/50% cutoffs.
+-- exposure_method: Not applicable: descriptive result with no monetary amount.
+-- affected_records: Not applicable: aggregate result (no individual records).
+-- next_step: Assess dependence on the top sellers' performance using the seller scorecards.
 -- evidence_class: observed
 -- depends_on: marts.mart_seller_performance
 with ranked as (

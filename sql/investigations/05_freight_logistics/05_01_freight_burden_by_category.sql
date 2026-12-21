@@ -7,6 +7,10 @@
 -- denominators: item value of the category's items; sample threshold = 30 orders
 -- assumptions: ratio of sums (sum freight / sum price), not an average of per-item ratios; freight_value as recorded per item row.
 -- caveats: descriptive; the ratio is high where items are cheap, not necessarily where logistics are inefficient.
+-- methodology: Ratio of sums (freight / item price) per category with a 30-order minimum; rank and percent rank.
+-- exposure_method: Freight-to-item-value ratio: not a cost or loss measure.
+-- affected_records: Items in the category (Operational dashboard category filter).
+-- next_step: For high-ratio categories check price level and product weight before concluding anything about logistics.
 -- evidence_class: observed
 -- depends_on: marts.mart_product_category_performance
 with overall as (select sum(freight_value) / sum(items_value) as r from marts.mart_product_category_performance)

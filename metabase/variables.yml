@@ -1,0 +1,80 @@
+# Dashboard/question variables. Each becomes a Metabase SQL variable ({{name}}) used inside an optional [[ ... ]] clause,
+# so every question also works with NO filter set. `sample` / `sample_sql` are used ONLY by `blackbox dashboards validate --run-sql`.
+# `values` (when present) is the suggested static list for the dashboard filter widget (reference domains, not data findings).
+variables:
+  start_date:    {type: date,   label: "From (any date in the first month)", sample: "2017-01-01"}
+  end_date:      {type: date,   label: "To (any date in the last month)",    sample: "2018-08-31"}
+  customer_state:
+    type: text
+    label: "Customer state (UF)"
+    sample: "SP"
+    values: [AC, AL, AM, AP, BA, CE, DF, ES, GO, MA, MG, MS, MT, PA, PB, PE, PI, PR, RJ, RN, RO, RR, RS, SC, SE, SP, TO]
+  seller_state:
+    type: text
+    label: "Seller state (UF)"
+    sample: "SP"
+    values: [AC, AL, AM, AP, BA, CE, DF, ES, GO, MA, MG, MS, MT, PA, PB, PE, PI, PR, RJ, RN, RO, RR, RS, SC, SE, SP, TO]
+  order_status:
+    type: text
+    label: "Order status"
+    sample: "delivered"
+    values: [delivered, shipped, canceled, unavailable, invoiced, processing, created, approved]
+  payment_type:
+    type: text
+    label: "Primary payment type"
+    sample: "credit_card"
+    values: [credit_card, boleto, voucher, debit_card, not_defined]
+  installments_band:
+    type: text
+    label: "Instalments band"
+    sample: "7-12"
+    values: [none, "1", "2-6", "7-12", "13+"]
+  severity:
+    type: text
+    label: "Severity (triage band)"
+    sample: "high"
+    values: [info, low, medium, high]
+  finding_type:
+    type: text
+    label: "Finding type"
+    sample: "payment_overpaid"
+    values: [payment_overpaid, payment_underpaid, payment_without_item_rows, items_without_payment_rows,
+             lifecycle_timestamp_order, delivered_without_delivery_timestamp, delivery_timestamp_without_delivered_status, payment_row_edge_case]
+  sim_rule_name:
+    type: text
+    label: "[SIMULATED] Detection rule"
+    sample: "refund_above_eligible"
+    values: [duplicate_settlement_id, duplicate_refund, refund_above_eligible, missing_settlement, unusual_discount, implausible_cost]
+  category:
+    type: text
+    label: "Product category (English)"
+    sample_sql: "select category_en from marts.mart_product_category_performance where is_sufficient_sample order by n_orders desc limit 1"
+  drill_category:
+    type: text
+    label: "Product category to drill into (click a category)"
+    required: true
+    sample_sql: "select category_en from marts.mart_product_category_performance where is_sufficient_sample order by n_orders desc limit 1"
+  order_id:
+    type: text
+    label: "Order ID (click an order in a table)"
+    required: true
+    sample_sql: "select order_id from marts.mart_leakage_findings where rule_id = 'RECON-OVERPAID' order by amount_at_issue_brl desc limit 1"
+  seller_id:
+    type: text
+    label: "Seller ID (click a seller in a table)"
+    required: true
+    sample_sql: "select seller_id from marts.mart_seller_performance order by n_orders desc limit 1"
+  min_orders:
+    type: number
+    label: "Minimum orders (sample-size floor)"
+    sample: 30
+  sim_severity:
+    type: text
+    label: "[SIMULATED] Severity"
+    sample: "high"
+    values: [low, medium, high]
+  sim_category:
+    type: text
+    label: "[SIMULATED] Category"
+    sample: "electronics"
+    values: [electronics, fashion, home, beauty, toys, grocery]

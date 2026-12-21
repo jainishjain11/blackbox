@@ -119,3 +119,32 @@ Simulated (per record, in synthetic currency): duplicate refund = amount repeate
 
 ## 11. Still open
 KPI glossary and dashboard definitions: **(Phase 3)**. Not yet verified: identity with the official Kaggle files; why lifecycle contradictions and payment-without-item orders exist; performance of the detection rules on any real ledger.
+
+## 12. Phase 3 additions: the dashboard layer
+### 12.1 Semantic layer
+`marts.mart_monthly_kpis` (grain purchase month x customer state) holds only **additive** measures (counts and sums); dashboards compute ratios as **ratio of sums**. The canonical SQL expression of each KPI is in `metabase/metrics.yml`; every question listing a metric must contain it verbatim (validated, and linted against hand-rolled variants of percentage metrics).
+Totals are tied to staging by `assert_monthly_kpis_totals_match_sources`; the findings queue is tied to the exposure summary by `assert_findings_match_exposure_summary`.
+
+### 12.2 Findings queue (`marts.mart_leakage_findings`): one row per (order, rule)
+| Rule | Finding type | Category | Amount at issue | Detection |
+|---|---|---|---|---|
+| RECON-OVERPAID | payment_overpaid | reconciliation | paid - expected | status `overpaid` |
+| RECON-UNDERPAID | payment_underpaid | reconciliation | expected - paid | status `underpaid` |
+| RECON-NO-ITEMS | payment_without_item_rows | reconciliation | total paid | payments but no item rows |
+| RECON-NO-PAYMENT | items_without_payment_rows | reconciliation | expected amount | item rows but no payments |
+| LIFE-ORDER | lifecycle_timestamp_order | lifecycle | none | timestamps out of lifecycle order |
+| LIFE-DELIVERED-NO-TS | delivered_without_delivery_timestamp | lifecycle | none | status delivered, no delivery timestamp |
+| LIFE-DELIVERY-TS-NOT-DELIVERED | delivery_timestamp_without_delivered_status | lifecycle | none | delivery timestamp, status not delivered |
+| PAY-EDGE | payment_row_edge_case | payment_data | none | zero-value, `not_defined` or zero-instalment payment rows |
+
+The four reconciliation rules are mutually exclusive per order, so `amount_at_issue_brl` is additive across them (and equals the exposure summary exactly). **Severity** = `info` (no amount) or a band on the amount: `low` < 10, `medium` 10 to < 100, `high` >= 100 BRL (dbt vars `severity_medium_from`, `severity_high_from`). It orders the work queue; it is not a loss estimate, and `high` on a payment-without-items finding only means "a large recorded payment with no items", mostly a structural data gap.
+Each row carries a generated plain-language `explanation`, the `rule_id`, a `recommended_check`, the `source_investigation_id`, `evidence_class = 'observed'` and the data source.
+
+### 12.3 Peer comparison (`marts.mart_seller_peer_comparison`)
+Each seller with >= `min_sample_orders` orders is compared with the median of same-state sellers that also meet the floor, when there are >= `min_peer_sellers` (5) of them. Otherwise the row says `insufficient_sample` or `insufficient_peers`. Descriptive only.
+
+### 12.4 Simulated findings
+`blackbox sim detect --persist` / `sim evaluate` write `simulation.sim_detections` (no ground truth; a plain-language `detail` per detection) and `simulation.sim_evaluation_metrics`. dbt models `sim_findings` (what an analyst sees) and `sim_findings_evaluated` (joined to labels; evaluation only) feed the SIMULATED tab. Synthetic amounts are in synthetic units; severity bands are applied to them only to order the queue.
+
+### 12.5 Evidence separation, enforced
+A dashboard tab declares an `evidence_scope`; a question whose evidence class is outside it is rejected. Simulated questions must be titled `[SIMULATED]`, say SYNTHETIC in their caveats, and read only the `simulation` schema; observed/estimate questions may not read it; simulated filter variables (`sim_*`) are disjoint from observed ones. Estimates must start with ESTIMATE and state that they are not a loss.

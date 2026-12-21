@@ -17,8 +17,12 @@ Run all: `python -m blackbox sql run`  |  one: `python -m blackbox sql run --onl
 - **Grain:** one row (whole dataset)
 - **Metrics:** row counts per entity, distinct customers (customer_unique_id), purchase window
 - **Denominators:** none (counts)
+- **Detection methodology:** Row counts and min/max over the staging models.
+- **Exposure calculation:** Not applicable: descriptive result with no monetary amount.
+- **Affected records:** Not applicable: aggregate result (no individual records).
 - **Assumptions:** customer_unique_id identifies a person; customer_id is order-scoped (verified).
 - **Caveats:** counts describe the inspected copy of the files, not necessarily the official dataset.
+- **Recommended next step:** Compare these counts with the official source description before relying on any ratio.
 - **Depends on:** staging.stg_orders, staging.stg_order_items, staging.stg_order_payments, staging.stg_order_reviews, staging.stg_customers, staging.stg_sellers, staging.stg_products
 
 ### 01_02_order_status_distribution
@@ -30,8 +34,12 @@ Run all: `python -m blackbox sql run`  |  one: `python -m blackbox sql run --onl
 - **Grain:** one row per order_status
 - **Metrics:** orders, share of all orders (%), cumulative share
 - **Denominators:** all orders (any status)
+- **Detection methodology:** Group orders by recorded status; share of all orders and cumulative share.
+- **Exposure calculation:** Not applicable: descriptive result with no monetary amount.
+- **Affected records:** Orders in each status: filter order_status in the Leakage Investigation queue or drill-down.
 - **Assumptions:** order_status values are as recorded in the source (verified: eight values).
 - **Caveats:** a status is the latest recorded state, not a history; non-delivered statuses may simply be unfinished at extract time.
+- **Recommended next step:** Decide which non-delivered statuses are unfinished business and which are terminal (see 04_03).
 - **Depends on:** staging.stg_orders
 
 ### 01_03_monthly_order_volume_and_value
@@ -43,8 +51,12 @@ Run all: `python -m blackbox sql run`  |  one: `python -m blackbox sql run --onl
 - **Grain:** one row per purchase month
 - **Metrics:** orders, item_value_brl, 3-month trailing average of orders (including the current month), month-over-month change %
 - **Denominators:** orders = all orders by purchase month; item value = sum of item prices (freight excluded)
+- **Detection methodology:** Monthly order counts and item value; 3-month trailing average and month-over-month change; sparse edge months flagged.
+- **Exposure calculation:** Not applicable: descriptive result with no monetary amount.
+- **Affected records:** Not applicable: aggregate result (no individual records).
 - **Assumptions:** calendar month of the purchase timestamp (naive local time); orders without item rows add 0 value.
 - **Caveats:** the first and last months of the window are partial/sparse (flagged); rolling average uses fewer points at the start.
+- **Recommended next step:** Read trends only on non-edge months; investigate any level shift with 03_04 and 04_01.
 - **Depends on:** staging.stg_orders, intermediate.int_order_item_totals
 
 ## 02_data_quality
@@ -58,8 +70,12 @@ Run all: `python -m blackbox sql run`  |  one: `python -m blackbox sql run --onl
 - **Grain:** one row per order_status
 - **Metrics:** counts of each contradiction flag and of orders with any anomaly; share of the status
 - **Denominators:** orders in the status
+- **Detection methodology:** Pairwise timestamp comparisons (flags derived in stg_orders), counted per order status.
+- **Exposure calculation:** Not applicable: data-quality counts with no amount.
+- **Affected records:** Orders with lifecycle findings (rules LIFE-*) in the Leakage Investigation queue.
 - **Assumptions:** expected order is purchase <= approval <= carrier handoff <= customer delivery (an assumption the data partly contradicts).
 - **Caveats:** the data cannot say WHY (clock skew, backfilled events, system differences); this query only counts.
+- **Recommended next step:** Ask the data owner how lifecycle timestamps are captured; until then treat durations of flagged orders as unreliable.
 - **Depends on:** staging.stg_orders
 
 ### 02_02_missing_timestamps_by_status
@@ -71,8 +87,12 @@ Run all: `python -m blackbox sql run`  |  one: `python -m blackbox sql run --onl
 - **Grain:** one row per order_status
 - **Metrics:** NULL counts and shares for approval, carrier handoff and customer delivery timestamps
 - **Denominators:** orders in the status
+- **Detection methodology:** NULL counts of the approval, carrier and delivery timestamps per order status.
+- **Exposure calculation:** Not applicable: data-quality counts with no amount.
+- **Affected records:** Orders with a missing timestamp; the delivered ones appear as finding LIFE-DELIVERED-NO-TS.
 - **Assumptions:** none beyond the status labels as recorded.
 - **Caveats:** a missing timestamp is not proof of a missing event.
+- **Recommended next step:** Confirm which missing timestamps are expected for each status; investigate delivered orders that lack them.
 - **Depends on:** staging.stg_orders
 
 ### 02_03_orders_without_items_or_payments
@@ -84,8 +104,12 @@ Run all: `python -m blackbox sql run`  |  one: `python -m blackbox sql run --onl
 - **Grain:** one row per (order_status, reconciliation_status) for the non-comparable statuses
 - **Metrics:** orders, total paid on orders without items, expected amount on orders without payments
 - **Denominators:** orders in the status
+- **Detection methodology:** Classify orders by presence of item rows and payment rows (int_order_reconciliation) and sum the recorded amount on the unmatched side.
+- **Exposure calculation:** Sum of total_paid for payments without items and of expected_amount for items without payments: recorded amounts, not losses; both are rows of the observed exposure table.
+- **Affected records:** Orders with findings RECON-NO-ITEMS and RECON-NO-PAYMENT.
 - **Assumptions:** absence of rows in the extract is taken at face value.
 - **Caveats:** orders with payments but no items are NOT evidence of loss; items may be missing from the extract.
+- **Recommended next step:** Determine whether item rows are missing from the extract; establish how canceled and unavailable orders are represented upstream.
 - **Depends on:** intermediate.int_order_reconciliation
 
 ### 02_04_payment_edge_cases
@@ -97,8 +121,12 @@ Run all: `python -m blackbox sql run`  |  one: `python -m blackbox sql run --onl
 - **Grain:** one row per payment_type
 - **Metrics:** rows, total value, zero-value rows, zero-instalment rows, rows beyond the first payment of an order
 - **Denominators:** payment rows of the type
+- **Detection methodology:** Aggregate payment rows by type; count zero-value, zero-instalment and non-first payment rows.
+- **Exposure calculation:** Not applicable: descriptive result with no monetary amount.
+- **Affected records:** Orders with finding PAY-EDGE.
 - **Assumptions:** none.
 - **Caveats:** a 'voucher' row of 0 may be a legitimate zero-value voucher; not interpreted here.
+- **Recommended next step:** Confirm with the payment owner whether zero-value voucher rows and 'not_defined' rows are expected.
 - **Depends on:** staging.stg_order_payments
 
 ## 03_payment_reconciliation
@@ -112,8 +140,12 @@ Run all: `python -m blackbox sql run`  |  one: `python -m blackbox sql run --onl
 - **Grain:** one row per reconciliation_status
 - **Metrics:** orders, share of all orders, share of reconcilable orders, signed net difference (paid - expected), sum of absolute differences
 - **Denominators:** all orders; reconcilable orders = orders with >= 1 item row AND >= 1 payment row
+- **Detection methodology:** Aggregate items and payments to order grain FIRST, then compare SUM(price + freight) with SUM(payment_value) within 0.01 BRL; one mutually exclusive status per order.
+- **Exposure calculation:** Overpaid gap = SUM(paid - expected); underpaid gap = SUM(expected - paid); payment without item evidence = SUM(paid); items without payment = SUM(expected). Mutually exclusive and additive; a reconciliation figure, not a loss.
+- **Affected records:** Orders with findings RECON-OVERPAID, RECON-UNDERPAID, RECON-NO-ITEMS and RECON-NO-PAYMENT.
 - **Assumptions:** expected_amount = SUM(price + freight_value) over items; tolerance 0.01 BRL (one centavo); items and payments aggregated to order grain BEFORE joining.
 - **Caveats:** a difference is a reconciliation exception, not a proven loss; the cause is not in the data.
+- **Recommended next step:** Work the exceptions in severity order, starting with the largest amounts (03_02) and the instalment concentration (03_03).
 - **Depends on:** marts.mart_payment_reconciliation
 
 ### 03_02_difference_distribution
@@ -125,8 +157,12 @@ Run all: `python -m blackbox sql run`  |  one: `python -m blackbox sql run --onl
 - **Grain:** one row per absolute-difference bucket (reconcilable orders only)
 - **Metrics:** orders, share of reconcilable orders, net signed difference, sum of absolute differences, overpaid/underpaid counts
 - **Denominators:** reconcilable orders (items AND payments present)
+- **Detection methodology:** Bucket |paid - expected| among comparable orders into descriptive bands.
+- **Exposure calculation:** Signed and absolute difference sums per band: observed exception amounts, not losses.
+- **Affected records:** Orders with reconciliation findings in the matching severity band.
 - **Assumptions:** buckets are descriptive bins on |paid - expected| in BRL.
 - **Caveats:** bins are arbitrary reporting choices, not thresholds for action.
+- **Recommended next step:** Review the few largest differences individually before generalising from the many small ones.
 - **Depends on:** marts.mart_payment_reconciliation
 
 ### 03_03_mismatch_by_payment_type_and_installments
@@ -138,8 +174,12 @@ Run all: `python -m blackbox sql run`  |  one: `python -m blackbox sql run --onl
 - **Grain:** one row per (primary_payment_type, installments_band)
 - **Metrics:** reconcilable orders, exceptions (|diff| > tolerance), exception rate, overpaid share of exceptions, mean signed difference among exceptions
 - **Denominators:** reconcilable orders in the cell
+- **Detection methodology:** Exception rate by primary payment type and instalment band among comparable orders; thin cells (< 30) flagged.
+- **Exposure calculation:** Mean signed difference among exceptions per cell; an association, not a cause or a loss.
+- **Affected records:** Reconciliation findings, filtered by payment type and instalment band.
 - **Assumptions:** primary_payment_type = the type carrying the largest value on the order (ties alphabetical); installments_band from the max instalments on the order.
 - **Caveats:** association only. A higher exception rate with more instalments is CONSISTENT WITH financing charges being added, but the data does not state that; cells under 30 orders are flagged as thin.
+- **Recommended next step:** Obtain the payment-plan terms (not in the data) to test whether instalment financing charges explain the overpayments.
 - **Depends on:** marts.mart_payment_reconciliation
 
 ### 03_04_exceptions_by_month
@@ -151,8 +191,12 @@ Run all: `python -m blackbox sql run`  |  one: `python -m blackbox sql run --onl
 - **Grain:** one row per purchase month
 - **Metrics:** reconcilable orders, exceptions, exception rate, net signed difference, trailing 3-month exception rate
 - **Denominators:** reconcilable orders in the month; trailing rate = exceptions / reconcilable orders over the 3 months ending at the current one
+- **Detection methodology:** Monthly exception rate among comparable orders with a trailing 3-month rate.
+- **Exposure calculation:** Net signed exception difference per month: observed, not a loss.
+- **Affected records:** Reconciliation findings filtered to the month.
 - **Assumptions:** month of purchase timestamp.
 - **Caveats:** months with few orders (edge months) produce unstable rates; compare with the orders column.
+- **Recommended next step:** For months with elevated rates look for process or system changes; compare with the monthly deviations from `blackbox analyze`.
 - **Depends on:** marts.mart_payment_reconciliation
 
 ### 03_05_join_fanout_demonstration
@@ -164,8 +208,12 @@ Run all: `python -m blackbox sql run`  |  one: `python -m blackbox sql run --onl
 - **Grain:** one row (whole dataset)
 - **Metrics:** correct total paid, naive joined total, inflation %, correct vs naive expected amount
 - **Denominators:** none
+- **Detection methodology:** Compute totals twice: from order-grain aggregates and from a direct item x payment join; report the inflation.
+- **Exposure calculation:** Not applicable: method demonstration. The inflated totals must never be used as results.
+- **Affected records:** Not applicable: method demonstration.
 - **Assumptions:** correct = payments aggregated per order; naive = SUM over item x payment row pairs.
 - **Caveats:** purely a method demonstration; the naive figures must never be used as results.
+- **Recommended next step:** Keep order-grain aggregation in every new model; the singular dbt tests guard it.
 - **Depends on:** staging.stg_order_items, staging.stg_order_payments
 
 ## 04_cancellations
@@ -179,8 +227,12 @@ Run all: `python -m blackbox sql run`  |  one: `python -m blackbox sql run --onl
 - **Grain:** one row per purchase month
 - **Metrics:** orders, canceled, canceled rate %, unavailable rate %, trailing 3-month canceled rate
 - **Denominators:** all orders purchased in the month (any status); trailing rate = canceled / orders over the 3 months ending at the current one
+- **Detection methodology:** Canceled and unavailable counts over all orders by purchase month; trailing 3-month rate.
+- **Exposure calculation:** Not applicable here: no amount (see 04_04 for the explicit estimate).
+- **Affected records:** Orders in status canceled or unavailable for the month (filter order_status).
 - **Assumptions:** 'canceled' and 'unavailable' are separate statuses and are NOT merged.
 - **Caveats:** edge months are sparse; a canceled order is not automatically lost revenue (see 04_04).
+- **Recommended next step:** Investigate months departing from the trailing level before attributing any cause.
 - **Depends on:** marts.mart_cancellation_analysis
 
 ### 04_02_cancellation_by_state_vs_national
@@ -192,8 +244,12 @@ Run all: `python -m blackbox sql run`  |  one: `python -m blackbox sql run --onl
 - **Grain:** one row per customer_state
 - **Metrics:** orders, canceled, rate, national rate, gap in percentage points, Wilson 95% interval, verdict vs national
 - **Denominators:** all orders from customers in the state
+- **Detection methodology:** Wilson 95% interval of each state's cancellation rate against the national rate; minimum 30 orders.
+- **Exposure calculation:** Not applicable: descriptive result with no monetary amount.
+- **Affected records:** Canceled orders for the state.
 - **Assumptions:** each order is an independent Bernoulli trial (an approximation); z = 1.96; minimum sample = 30 orders.
 - **Caveats:** ~27 states are compared at 95%, so one or two 'different' verdicts are expected by chance alone (multiple comparisons); state is the CUSTOMER's state, not the seller's.
+- **Recommended next step:** Treat a single distinguishable state as a lead, not a result (multiple comparisons); check the seller and product mix in that state.
 - **Depends on:** marts.mart_cancellation_analysis
 
 ### 04_03_cancellation_lifecycle_stage
@@ -205,8 +261,12 @@ Run all: `python -m blackbox sql run`  |  one: `python -m blackbox sql run --onl
 - **Grain:** one row per furthest recorded stage (canceled orders only)
 - **Metrics:** orders, share of canceled orders, median hours from purchase to approval where recorded
 - **Denominators:** canceled orders
+- **Detection methodology:** Classify canceled orders by the furthest lifecycle timestamp recorded.
+- **Exposure calculation:** Not applicable: descriptive result with no monetary amount.
+- **Affected records:** Canceled orders in the stage.
 - **Assumptions:** stage inferred from which timestamps are present (the data has no event log).
 - **Caveats:** lifecycle timestamps can contradict each other (see 02_01) and a missing timestamp is not proof the event did not happen.
+- **Recommended next step:** Ask why canceled orders carry approval or handoff timestamps; interpret stages cautiously until lifecycle capture is understood.
 - **Depends on:** staging.stg_orders
 
 ### 04_04_canceled_potential_value_estimate
@@ -218,8 +278,12 @@ Run all: `python -m blackbox sql run`  |  one: `python -m blackbox sql run --onl
 - **Grain:** one row per order_status (canceled, unavailable)
 - **Metrics:** orders, orders with item rows, share with value known, potential sales value (BRL), average per order with value, orders with payment rows and amounts recorded
 - **Denominators:** orders in the status
+- **Detection methodology:** Sum item price + freight over canceled or unavailable orders that have item rows; report how much of the population has a known value.
+- **Exposure calculation:** ESTIMATE: potential sales value = SUM(price + freight) of item rows of canceled/unavailable orders. Not a loss; understates the total because orders without item rows have unknown value; overlaps the observed rows, so never add them.
+- **Affected records:** Canceled and unavailable orders that have item rows.
 - **Assumptions:** potential value = SUM(price + freight) of the order's item rows.
 - **Caveats:** ESTIMATE, NOT LOSS. Cancellation can be legitimate, goods may be resold, and orders without item rows (many canceled ones) have unknown value, so this UNDERSTATES the total. Overlaps the reconciliation exceptions; never add to them.
+- **Recommended next step:** Establish what happens to the payments recorded on canceled and unavailable orders (see 02_03) before treating any value as at risk.
 - **Depends on:** intermediate.int_order_reconciliation
 
 ## 05_freight_logistics
@@ -233,8 +297,12 @@ Run all: `python -m blackbox sql run`  |  one: `python -m blackbox sql run --onl
 - **Grain:** one row per product category (sufficient samples only)
 - **Metrics:** orders, item value, freight, freight-to-item-value ratio (ratio of sums), rank, percent rank, gap to the all-category ratio
 - **Denominators:** item value of the category's items; sample threshold = 30 orders
+- **Detection methodology:** Ratio of sums (freight / item price) per category with a 30-order minimum; rank and percent rank.
+- **Exposure calculation:** Freight-to-item-value ratio: not a cost or loss measure.
+- **Affected records:** Items in the category (Operational dashboard category filter).
 - **Assumptions:** ratio of sums (sum freight / sum price), not an average of per-item ratios; freight_value as recorded per item row.
 - **Caveats:** descriptive; the ratio is high where items are cheap, not necessarily where logistics are inefficient.
+- **Recommended next step:** For high-ratio categories check price level and product weight before concluding anything about logistics.
 - **Depends on:** marts.mart_product_category_performance
 
 ### 05_02_delivery_delay_distribution
@@ -246,8 +314,12 @@ Run all: `python -m blackbox sql run`  |  one: `python -m blackbox sql run --onl
 - **Grain:** one row per delay bucket
 - **Metrics:** orders, share of eligible orders
 - **Denominators:** on-time-eligible orders = status delivered, delivery timestamp present and not before purchase
+- **Detection methodology:** Delivery date minus estimated date among delivered orders with a usable delivery timestamp, bucketed.
+- **Exposure calculation:** Not applicable: descriptive result with no monetary amount.
+- **Affected records:** Late orders in the delay bucket.
 - **Assumptions:** 'late' = delivered on a later CALENDAR DATE than the estimate (the estimate has no time of day); delay_days = delivery date - estimated date.
 - **Caveats:** orders with contradictory timestamps are excluded from eligibility, which slightly shrinks the base; the estimate is Olist's promise to the customer, not a carrier SLA.
+- **Recommended next step:** Examine the group delivered 8+ days late by seller and route.
 - **Depends on:** marts.mart_order_performance
 
 ### 05_03_review_score_by_delay_band
@@ -259,8 +331,12 @@ Run all: `python -m blackbox sql run`  |  one: `python -m blackbox sql run --onl
 - **Grain:** one row per timing band
 - **Metrics:** eligible orders, reviewed orders, mean latest review score, share of reviewed orders scoring 1-2
 - **Denominators:** reviewed orders in the band (each order has one 'latest' review score; orders with several reviews use the most recently created)
+- **Detection methodology:** Mean latest review score and share of scores 1-2 by delivery-timing band.
+- **Exposure calculation:** Not applicable: descriptive result with no monetary amount.
+- **Affected records:** Late-delivered orders with low review scores.
 - **Assumptions:** latest review per order is representative.
 - **Caveats:** ASSOCIATION, not causation: late orders may differ in product, route and customer; reviews can be created before delivery.
+- **Recommended next step:** Control for category and route before attributing lower scores to lateness.
 - **Depends on:** marts.mart_order_performance
 
 ### 05_04_freight_by_geography_and_weight
@@ -272,8 +348,12 @@ Run all: `python -m blackbox sql run`  |  one: `python -m blackbox sql run --onl
 - **Grain:** one row per (is_same_state, weight_band)
 - **Metrics:** items, item value, freight, freight-to-item-value ratio (ratio of sums), rank by ratio
 - **Denominators:** item value of the cell
+- **Detection methodology:** Ratio of sums of freight to item value by same-state vs cross-state and weight band.
+- **Exposure calculation:** Not applicable: descriptive result with no monetary amount.
+- **Affected records:** Items in the route and weight cell.
 - **Assumptions:** seller_state vs customer_state is a coarse proxy for distance; weight bands are descriptive bins on product_weight_g.
 - **Caveats:** association only; mix of products differs between cells (heavier items are not the same goods as light ones).
+- **Recommended next step:** Compare with distance data if obtained (not used in this project).
 - **Depends on:** marts.mart_freight_analysis
 
 ## 06_seller_product
@@ -287,8 +367,12 @@ Run all: `python -m blackbox sql run`  |  one: `python -m blackbox sql run --onl
 - **Grain:** one row per seller (top 25 by gap to the peer median)
 - **Metrics:** orders, canceled, cancellation rate, peer median rate, gap in percentage points, percent rank within the state
 - **Denominators:** all orders involving the seller (an order with several sellers counts for each)
+- **Detection methodology:** Seller cancellation rate against the same-state peer median (sellers with >= 30 orders; groups of >= 5).
+- **Exposure calculation:** Not applicable: descriptive result with no monetary amount.
+- **Affected records:** The seller's canceled orders (seller drill-down).
 - **Assumptions:** peers = sellers in the same state with >= 30 orders; a peer group needs >= 5 such sellers.
 - **Caveats:** A GAP IS NOT SELLER FAULT. It is a descriptive ranking; categories, order mix and chance all contribute. Small sellers are excluded, not cleared.
+- **Recommended next step:** Confirm with the leave-one-out test in `blackbox analyze` before escalating any seller.
 - **Depends on:** marts.mart_seller_performance
 
 ### 06_02_seller_revenue_concentration
@@ -300,8 +384,12 @@ Run all: `python -m blackbox sql run`  |  one: `python -m blackbox sql run --onl
 - **Grain:** one row per top-seller cutoff (1%, 5%, 10%, 20%, 50% of sellers)
 - **Metrics:** sellers in the group, share of total item value (%)
 - **Denominators:** total item value across all sellers (price only, freight excluded)
+- **Detection methodology:** Rank sellers by item value and accumulate shares at top-1/5/10/20/50% cutoffs.
+- **Exposure calculation:** Not applicable: descriptive result with no monetary amount.
+- **Affected records:** Not applicable: aggregate result (no individual records).
 - **Assumptions:** item value attributed to the seller on the item row.
 - **Caveats:** marketplace GMV-like measure, not Olist revenue; sellers with no item value cannot exist here.
+- **Recommended next step:** Assess dependence on the top sellers' performance using the seller scorecards.
 - **Depends on:** marts.mart_seller_performance
 
 ### 06_03_category_review_and_lateness_ranking
@@ -313,8 +401,12 @@ Run all: `python -m blackbox sql run`  |  one: `python -m blackbox sql run --onl
 - **Grain:** one row per category (sufficient samples: >= 30 orders and >= 30 reviewed orders)
 - **Metrics:** orders, mean review score, late rate, gap of the category score to the overall mean, ranks
 - **Denominators:** reviewed orders (score), on-time-eligible orders (lateness); an order counts once per category it contains
+- **Detection methodology:** Rank categories by mean review score and late rate (>= 30 orders and >= 30 reviews).
+- **Exposure calculation:** Not applicable: descriptive result with no monetary amount.
+- **Affected records:** Orders in the category.
 - **Assumptions:** overall mean = review-weighted mean over all categories.
 - **Caveats:** association only; a low score may reflect the product, not delivery.
+- **Recommended next step:** Check whether low-score categories also show late delivery or high freight burden; do not infer causes.
 - **Depends on:** marts.mart_product_category_performance
 
 ## 07_customer_cohorts
@@ -328,8 +420,12 @@ Run all: `python -m blackbox sql run`  |  one: `python -m blackbox sql run --onl
 - **Grain:** one row per order-count band
 - **Metrics:** customers, share of customers, orders in the band
 - **Denominators:** customers (customer_unique_id) with at least one non-canceled, non-unavailable order
+- **Detection methodology:** Count non-canceled, non-unavailable orders per customer_unique_id and band them.
+- **Exposure calculation:** Not applicable: descriptive result with no monetary amount.
+- **Affected records:** Not applicable: customer-level aggregate.
 - **Assumptions:** customer_unique_id identifies a person (customer_id is order-scoped); canceled/unavailable orders are not purchases.
 - **Caveats:** the observation window is bounded, so recent first-time buyers have had little time to return.
+- **Recommended next step:** Compare with cohort retention (07_02).
 - **Depends on:** staging.stg_orders, staging.stg_customers
 
 ### 07_02_cohort_retention_matrix
@@ -341,8 +437,12 @@ Run all: `python -m blackbox sql run`  |  one: `python -m blackbox sql run --onl
 - **Grain:** one row per first-purchase cohort month (cohorts with >= 100 customers)
 - **Metrics:** cohort size, retention % at +1, +2, +3, +6 months
 - **Denominators:** customers in the cohort
+- **Detection methodology:** Monthly first-purchase cohorts; active customers at +1, +2, +3 and +6 months; unobservable months are NULL.
+- **Exposure calculation:** Not applicable: descriptive result with no monetary amount.
+- **Affected records:** Not applicable: aggregate result (no individual records).
 - **Assumptions:** a customer is active in a month if they have a non-canceled, non-unavailable order that month. NULL = that month is not yet observable (beyond the data window); 0 = observable and nobody returned.
 - **Caveats:** retention is measured by calendar month, not by 30-day windows.
+- **Recommended next step:** Do not compare cohorts with unequal observation windows.
 - **Depends on:** marts.mart_customer_cohorts, staging.stg_orders
 
 ### 07_03_days_between_purchases
@@ -354,8 +454,12 @@ Run all: `python -m blackbox sql run`  |  one: `python -m blackbox sql run --onl
 - **Grain:** one row (all repeat purchases)
 - **Metrics:** repeat purchases, share within one day, percentiles (10/25/50/75/90) of days since the previous purchase
 - **Denominators:** repeat purchases = purchases with a previous purchase by the same customer_unique_id
+- **Detection methodology:** Days between consecutive purchases per customer using LAG; percentiles.
+- **Exposure calculation:** Not applicable: descriptive result with no monetary amount.
+- **Affected records:** Not applicable: aggregate result (no individual records).
 - **Assumptions:** canceled/unavailable orders are not purchases; ordering by purchase timestamp then order_id.
 - **Caveats:** same-day repeats can be one shopping session split into several orders, not loyalty.
+- **Recommended next step:** Treat same-day repeats as possible split baskets, not loyalty.
 - **Depends on:** staging.stg_orders, staging.stg_customers
 
 ## 08_simulated_anomalies
@@ -369,8 +473,12 @@ Run all: `python -m blackbox sql run`  |  one: `python -m blackbox sql run --onl
 - **Grain:** one row per candidate pattern
 - **Metrics:** candidate records, amount at stake (duplicate = amount of the repeated refund; over-eligible = excess over the eligible remainder)
 - **Denominators:** none (counts of candidates)
+- **Detection methodology:** SQL window rules over the SYNTHETIC refund table: same-amount repeat within 7 days; refund above the eligible remainder.
+- **Exposure calculation:** SIMULATED: duplicate = amount of the repeated refund; over-eligible = refund minus eligible remainder (synthetic currency units).
+- **Affected records:** Rows of simulation.sim_detections for these rules (SIMULATED tab of the Leakage Investigation dashboard).
 - **Assumptions:** duplicate = same order, same item_ref and same amount as an earlier refund within 7 days; eligible = net_amount + shipping_amount minus refunds already issued (by date, then id); tolerance 0.01.
 - **Caveats:** SYNTHETIC DATA ONLY. Candidates are leads, not findings; real refunds can legitimately repeat. No ground-truth labels are read here.
+- **Recommended next step:** Compare candidates with the evaluation metrics before trusting these rules on any real ledger.
 - **Depends on:** simulation.sim_refunds, simulation.sim_orders
 
 ### 08_02_sim_settlement_gaps_and_duplicate_ids
@@ -382,8 +490,12 @@ Run all: `python -m blackbox sql run`  |  one: `python -m blackbox sql run --onl
 - **Grain:** one row per candidate pattern
 - **Metrics:** candidate records, amount (unsettled gross receivable; extra settlement rows' net amount)
 - **Denominators:** none
+- **Detection methodology:** SYNTHETIC ledger: overdue = payment older than the P95 of observed settlement lag with no settlement row; duplicate = settlement_id repeated.
+- **Exposure calculation:** SIMULATED: gross receivable of unsettled orders; net amount of repeated settlement rows (synthetic currency units).
+- **Affected records:** Rows of simulation.sim_detections for these rules.
 - **Assumptions:** overdue = paid_date + P95 of observed settlement lag (derived from settled orders) is before the run's as-of date; duplicate = settlement_id repeated beyond its first row.
 - **Caveats:** SYNTHETIC DATA ONLY. Orders inside the lag window are legitimately unsettled and are not flagged. The P95 lag means about 5% of legitimately slow settlements can be flagged.
+- **Recommended next step:** Check how many legitimately slow settlements the P95 cutoff flags (false positives) in the evaluation.
 - **Depends on:** simulation.sim_payments, simulation.sim_settlements, simulation.sim_run_metadata
 
 ### 08_03_sim_discount_and_cost_outliers
@@ -395,7 +507,11 @@ Run all: `python -m blackbox sql run`  |  one: `python -m blackbox sql run --onl
 - **Grain:** one row per metric (discount_rate, cost_to_net_ratio)
 - **Metrics:** orders scored, outliers (robust z > 3.5), share outliers
 - **Denominators:** paid orders with positive net amount
+- **Detection methodology:** SYNTHETIC ledger: robust z-scores (median/MAD) within category (and month for discounts), cutoff 3.5.
+- **Exposure calculation:** SIMULATED: (rate - peer median) x list price; (cost ratio - peer median) x net amount (synthetic currency units).
+- **Affected records:** Rows of simulation.sim_detections for these rules.
 - **Assumptions:** robust z = 0.6745 * (x - median) / max(MAD, floor) within category (Iglewicz-Hoaglin); cutoff 3.5; MAD floors 0.005 (discount) and 0.02 (cost ratio) so tight peer groups do not explode.
 - **Caveats:** SYNTHETIC DATA ONLY. The cutoff is a conventional constant, not tuned to labels; legitimate promotions and loss-leaders will also be flagged (false positives are expected and measured by `blackbox sim evaluate`).
+- **Recommended next step:** Expect false positives from legitimate clearance sales and loss-leaders; see the sensitivity results before drawing conclusions.
 - **Depends on:** simulation.sim_orders
 

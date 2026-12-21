@@ -16,3 +16,24 @@ models:
           - not_null
           - accepted_values:
               arguments: {values: [duplicate_refund, refund_above_eligible, missing_settlement, duplicate_settlement_id, unusual_discount, implausible_cost]}
+  - name: sim_findings
+    description: "SYNTHETIC. Detection-rule output for the synthetic ledger (no ground truth)."
+    columns:
+      - name: detection_id
+        data_tests: [not_null, unique]
+      - name: evidence_class
+        data_tests:
+          - accepted_values: {arguments: {values: [simulated]}}
+      - name: severity
+        data_tests:
+          - accepted_values: {arguments: {values: [low, medium, high]}}
+      - name: order_id
+        data_tests: [not_null]
+  - name: sim_findings_evaluated
+    description: "SYNTHETIC. sim_findings plus ground-truth outcome; EVALUATION ONLY."
+    columns:
+      - name: detection_id
+        data_tests: [not_null, unique]
+      - name: outcome
+        data_tests:
+          - accepted_values: {arguments: {values: [true_positive, labelled_other_type, false_positive]}}

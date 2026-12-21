@@ -7,6 +7,10 @@
 -- denominators: all orders involving the seller (an order with several sellers counts for each)
 -- assumptions: peers = sellers in the same state with >= 30 orders; a peer group needs >= 5 such sellers.
 -- caveats: A GAP IS NOT SELLER FAULT. It is a descriptive ranking; categories, order mix and chance all contribute. Small sellers are excluded, not cleared.
+-- methodology: Seller cancellation rate against the same-state peer median (sellers with >= 30 orders; groups of >= 5).
+-- exposure_method: Not applicable: descriptive result with no monetary amount.
+-- affected_records: The seller's canceled orders (seller drill-down).
+-- next_step: Confirm with the leave-one-out test in `blackbox analyze` before escalating any seller.
 -- evidence_class: observed
 -- depends_on: marts.mart_seller_performance
 with s as (

@@ -7,6 +7,10 @@
 -- denominators: canceled orders
 -- assumptions: stage inferred from which timestamps are present (the data has no event log).
 -- caveats: lifecycle timestamps can contradict each other (see 02_01) and a missing timestamp is not proof the event did not happen.
+-- methodology: Classify canceled orders by the furthest lifecycle timestamp recorded.
+-- exposure_method: Not applicable: descriptive result with no monetary amount.
+-- affected_records: Canceled orders in the stage.
+-- next_step: Ask why canceled orders carry approval or handoff timestamps; interpret stages cautiously until lifecycle capture is understood.
 -- evidence_class: observed
 -- depends_on: staging.stg_orders
 select

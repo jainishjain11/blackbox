@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 
 import psycopg
+from psycopg import sql
 
 from blackbox.config import DbConfig
 from blackbox.ddl import full_ddl
@@ -42,3 +43,43 @@ def table_exists(conn: psycopg.Connection, schema: str, table: str) -> bool:
 
 def server_version(conn: psycopg.Connection) -> str:
     return conn.execute("SHOW server_version").fetchone()[0]
+
+
+READER_SCHEMAS = ("staging", "intermediate", "marts", "simulation")
+
+
+def grant_reader(conn: psycopg.Connection, role: str, password: str) -> dict:
+    """Create/refresh a READ-ONLY role for BI tools (Metabase). It can read the analytical schemas and nothing else:
+    explicitly no access to `raw` (free-text review comments live there) and no write privileges anywhere.
+    Idempotent. Default privileges make tables created LATER by this user (dbt rebuilds) readable too."""
+    ident = sql.Identifier(role)
+    with conn.transaction():
+        exists = conn.execute("select 1 from pg_roles where rolname = %s", (role,)).fetchone()
+        verb = "ALTER ROLE {} WITH LOGIN PASSWORD {}" if exists else "CREATE ROLE {} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD {}"
+        try:
+            conn.execute(sql.SQL(verb).format(ident, sql.Literal(password)))
+        except psycopg.errors.InsufficientPrivilege as exc:
+            from blackbox.errors import ConfigError
+            raise ConfigError(
+                f"The database user you connect as may not create/alter roles ({str(exc).splitlines()[0]}).\n"
+                "Docker: the postgres image's POSTGRES_USER is a superuser, so this normally works there.\n"
+                "Local PostgreSQL: run sql/ddl/02_metabase_reader.sql once as a superuser (e.g. in pgAdmin's Query Tool, or `psql -U postgres`), "
+                "or grant your user the attribute:  ALTER ROLE <your_user> CREATEROLE;  then re-run this command."
+            ) from exc
+        dbname = conn.execute("select current_database()").fetchone()[0]
+        conn.execute(sql.SQL("GRANT CONNECT ON DATABASE {} TO {}").format(sql.Identifier(dbname), ident))
+        granted, missing = [], []
+        for sch in READER_SCHEMAS:
+            if conn.execute("select 1 from information_schema.schemata where schema_name = %s", (sch,)).fetchone() is None:
+                missing.append(sch)
+                continue
+            s = sql.Identifier(sch)
+            conn.execute(sql.SQL("GRANT USAGE ON SCHEMA {} TO {}").format(s, ident))
+            conn.execute(sql.SQL("GRANT SELECT ON ALL TABLES IN SCHEMA {} TO {}").format(s, ident))
+            conn.execute(sql.SQL("ALTER DEFAULT PRIVILEGES IN SCHEMA {} GRANT SELECT ON TABLES TO {}").format(s, ident))
+            granted.append(sch)
+        if conn.execute("select 1 from information_schema.schemata where schema_name = 'raw'").fetchone():
+            conn.execute(sql.SQL("REVOKE ALL ON ALL TABLES IN SCHEMA raw FROM {}").format(ident))
+            conn.execute(sql.SQL("REVOKE ALL ON SCHEMA raw FROM {}").format(ident))
+    log.info("Read-only role %s ready (schemas: %s)", role, ", ".join(granted))
+    return {"role": role, "granted_schemas": granted, "missing_schemas": missing}

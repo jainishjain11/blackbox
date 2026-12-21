@@ -7,6 +7,10 @@
 -- denominators: orders in the status
 -- assumptions: none beyond the status labels as recorded.
 -- caveats: a missing timestamp is not proof of a missing event.
+-- methodology: NULL counts of the approval, carrier and delivery timestamps per order status.
+-- exposure_method: Not applicable: data-quality counts with no amount.
+-- affected_records: Orders with a missing timestamp; the delivered ones appear as finding LIFE-DELIVERED-NO-TS.
+-- next_step: Confirm which missing timestamps are expected for each status; investigate delivered orders that lack them.
 -- evidence_class: observed
 -- depends_on: staging.stg_orders
 select

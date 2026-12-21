@@ -7,6 +7,10 @@
 -- denominators: orders in the status
 -- assumptions: absence of rows in the extract is taken at face value.
 -- caveats: orders with payments but no items are NOT evidence of loss; items may be missing from the extract.
+-- methodology: Classify orders by presence of item rows and payment rows (int_order_reconciliation) and sum the recorded amount on the unmatched side.
+-- exposure_method: Sum of total_paid for payments without items and of expected_amount for items without payments: recorded amounts, not losses; both are rows of the observed exposure table.
+-- affected_records: Orders with findings RECON-NO-ITEMS and RECON-NO-PAYMENT.
+-- next_step: Determine whether item rows are missing from the extract; establish how canceled and unavailable orders are represented upstream.
 -- evidence_class: observed
 -- depends_on: intermediate.int_order_reconciliation
 select

@@ -7,6 +7,10 @@
 -- denominators: reconcilable orders (items AND payments present)
 -- assumptions: buckets are descriptive bins on |paid - expected| in BRL.
 -- caveats: bins are arbitrary reporting choices, not thresholds for action.
+-- methodology: Bucket |paid - expected| among comparable orders into descriptive bands.
+-- exposure_method: Signed and absolute difference sums per band: observed exception amounts, not losses.
+-- affected_records: Orders with reconciliation findings in the matching severity band.
+-- next_step: Review the few largest differences individually before generalising from the many small ones.
 -- evidence_class: observed
 -- depends_on: marts.mart_payment_reconciliation
 select

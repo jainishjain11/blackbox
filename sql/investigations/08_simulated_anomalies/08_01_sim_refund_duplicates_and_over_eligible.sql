@@ -7,6 +7,10 @@
 -- denominators: none (counts of candidates)
 -- assumptions: duplicate = same order, same item_ref and same amount as an earlier refund within 7 days; eligible = net_amount + shipping_amount minus refunds already issued (by date, then id); tolerance 0.01.
 -- caveats: SYNTHETIC DATA ONLY. Candidates are leads, not findings; real refunds can legitimately repeat. No ground-truth labels are read here.
+-- methodology: SQL window rules over the SYNTHETIC refund table: same-amount repeat within 7 days; refund above the eligible remainder.
+-- exposure_method: SIMULATED: duplicate = amount of the repeated refund; over-eligible = refund minus eligible remainder (synthetic currency units).
+-- affected_records: Rows of simulation.sim_detections for these rules (SIMULATED tab of the Leakage Investigation dashboard).
+-- next_step: Compare candidates with the evaluation metrics before trusting these rules on any real ledger.
 -- evidence_class: simulated
 -- depends_on: simulation.sim_refunds, simulation.sim_orders
 with r as (

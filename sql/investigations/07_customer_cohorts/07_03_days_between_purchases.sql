@@ -7,6 +7,10 @@
 -- denominators: repeat purchases = purchases with a previous purchase by the same customer_unique_id
 -- assumptions: canceled/unavailable orders are not purchases; ordering by purchase timestamp then order_id.
 -- caveats: same-day repeats can be one shopping session split into several orders, not loyalty.
+-- methodology: Days between consecutive purchases per customer using LAG; percentiles.
+-- exposure_method: Not applicable: descriptive result with no monetary amount.
+-- affected_records: Not applicable: aggregate result (no individual records).
+-- next_step: Treat same-day repeats as possible split baskets, not loyalty.
 -- evidence_class: observed
 -- depends_on: staging.stg_orders, staging.stg_customers
 with p as (

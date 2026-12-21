@@ -26,12 +26,14 @@ from blackbox.quality import run_quality_checks
 from blackbox.verification import run_checks, to_markdown, to_report
 from blackbox.investigations import discover, run_all, summary_dict
 from blackbox.analysis import olist_anomalies
+from blackbox.dashboards import model as dash_model
 from blackbox import reconciliation_reference as recon_ref
 from blackbox.simulation import evaluation as sim_eval
 from blackbox.simulation.config import ANOMALY_TYPES, SimConfig
 from blackbox.simulation.db import load_ledger
 from blackbox.simulation.detection import DetectionParams, run_rules
 from blackbox.simulation.generator import generate_ledger
+from blackbox.simulation.persist import persist_detections, persist_evaluation
 from blackbox.csv_utils import sha256_file
 
 log = logging.getLogger("blackbox.cli")
@@ -109,6 +111,16 @@ def cmd_db(args, settings: Settings) -> int:
         elif args.db_command == "init":
             init_database(conn)
             print("Schemas (raw, staging, intermediate, marts, simulation) and raw tables are in place.")
+        elif args.db_command == "grant-reader":
+            from blackbox.db import grant_reader
+            import os
+            pw = os.environ.get("METABASE_READER_PASSWORD")
+            if not pw:
+                from blackbox.errors import ConfigError
+                raise ConfigError("METABASE_READER_PASSWORD is not set. Add it to .env (see .env.example); it is the password of the read-only role Metabase will use.")
+            res = grant_reader(conn, os.environ.get("METABASE_READER_USER", "metabase_reader"), pw)
+            print(f"Read-only role '{res['role']}' ready: SELECT on {', '.join(res['granted_schemas'])}; no access to raw; no write privileges."
+                  + (f" Schemas not found (run db init / dbt build first, then re-run): {', '.join(res['missing_schemas'])}" if res["missing_schemas"] else ""))
     return 0
 
 
@@ -217,6 +229,10 @@ def cmd_sim(args, settings: Settings) -> int:
             for name, r in results.items():
                 print(f"{name:<26} flagged={len(r.flagged):>5}  exposure={r.flagged.exposure_cents.sum() / 100:>12,.2f}  ({r.seconds:.3f}s)")
             print("(rules never read the ground-truth labels; run `blackbox sim evaluate` to score them)")
+            if args.persist:
+                seed = int(conn.execute("select value from simulation.sim_run_metadata where key = 'seed'").fetchone()[0])
+                n = persist_detections(conn, results, seed)
+                print(f"{n} SYNTHETIC detections written to simulation.sim_detections (rebuild dbt tag:simulation to refresh sim_findings).")
             return 0
         seeds = list(range(args.first_seed, args.first_seed + args.seeds))
         params = DetectionParams(dup_use_item_ref=args.dup_use_item_ref)
@@ -224,7 +240,11 @@ def cmd_sim(args, settings: Settings) -> int:
         sens = sim_eval.sensitivity(conn, cfg, params, seeds[:args.sweep_seeds]) if args.sweep else None
         # leave the PRIMARY seed loaded so the schema state is deterministic
         load_ledger(conn, generate_ledger(cfg.with_(seed=seeds[0])))
-    report = sim_eval.build_report(cfg, params, multi, sens)
+        report = sim_eval.build_report(cfg, params, multi, sens)
+        # persist for BI: detections of the loaded primary seed (no labels) and the aggregated evaluation metrics
+        n_det = persist_detections(conn, run_rules(conn, params), seeds[0])
+        n_met = persist_evaluation(conn, report)
+        print(f"Persisted {n_det} SYNTHETIC detections and {n_met} evaluation metric rows to schema 'simulation'.")
     print(sim_eval.to_markdown(report))
     out_dir = Path(args.output_dir).expanduser().resolve() if args.output_dir else settings.reports_dir / "simulation"
     for p in _write_reports(out_dir, "sim_evaluation", report, sim_eval.to_markdown(report), "both"):
@@ -246,6 +266,47 @@ def cmd_verify_recon(args, settings: Settings) -> int:
         return 1
     print("\nEXACT AGREEMENT (orders, status counts, totals and exposure amounts, compared as Decimals).")
     return 0
+
+
+def cmd_dashboards(args, settings: Settings) -> int:
+    """Metabase assets: validate (static, optionally live), generate the inventory docs, provision (experimental)."""
+    root = settings.project_root / "metabase"
+    reg = dash_model.load_registry(root)
+    if args.dash_command == "validate":
+        problems = dash_model.validate_registry(reg, settings.project_root)
+        d = dash_model.investigation_dashboard(reg)
+        print(f"{len(reg.questions)} questions, {len(reg.dashboards) + 1} dashboards ({len(d['cards'])} generated cards in D), "
+              f"{len(reg.metrics)} metrics, {len(reg.variables)} variables.")
+        for p in problems:
+            print(f"  PROBLEM: {p}")
+        if problems:
+            print(f"{len(problems)} static problem(s).")
+            return 1
+        print("Static validation: OK (structure, variables, metric expressions, layout, evidence separation).")
+        if args.run_sql:
+            settings.require_db_password()
+            with connect(settings.db) as conn:
+                results = dash_model.run_sql_validation(conn, reg, args.only)
+            bad = [r for r in results if r["status"] == "ERROR"]
+            for r in results:
+                if r["status"] != "OK" or args.verbose_results:
+                    print(f"  [{r['status']:<7}] {r['question']} ({r['case']}) rows={r['rows']} {r['message']}")
+            counts = {}
+            for r in results:
+                counts[r["status"]] = counts.get(r["status"], 0) + 1
+            print("Live SQL validation: " + ", ".join(f"{k}={v}" for k, v in sorted(counts.items())))
+            return 1 if bad else 0
+        return 0
+    if args.dash_command == "inventory":
+        from blackbox.dashboards.inventory import write_inventory_docs
+        stale = write_inventory_docs(settings.project_root, reg, check=args.check)
+        if args.check:
+            print("Dashboard docs are up to date." if not stale else f"Stale: {', '.join(stale)}")
+            return 1 if stale else 0
+        print(f"Regenerated: {', '.join(stale)}" if stale else "Dashboard docs already up to date.")
+        return 0
+    from blackbox.dashboards.provision import provision_main
+    return provision_main(args, settings, reg)
 
 
 def cmd_docs(args, settings: Settings) -> int:
@@ -289,6 +350,7 @@ def build_parser() -> argparse.ArgumentParser:
     dsub = sp.add_subparsers(dest="db_command", required=True)
     dsub.add_parser("check", help="Test the database connection.")
     dsub.add_parser("init", help="Create schemas and raw tables (idempotent, never drops).")
+    dsub.add_parser("grant-reader", help="Create/refresh a READ-ONLY role for Metabase (no access to raw). Needs METABASE_READER_PASSWORD.")
     ex = dsub.add_parser("export-ddl", help="Write sql/ddl/*.sql from the registry.")
     ex.add_argument("--check", action="store_true", help="Do not write; exit 1 if files are stale.")
     sp.set_defaults(func=cmd_db)
@@ -345,6 +407,8 @@ def build_parser() -> argparse.ArgumentParser:
         q.add_argument("--confuser-scale", type=float, default=1.0, help="Multiply legitimate look-alike rates (0 = none).")
         q.add_argument("--severity", type=float, default=1.0, help="1 = extreme injected anomalies; smaller = subtler (closer to normal).")
         q.add_argument("--dup-use-item-ref", action="store_true", help="Duplicate-refund rule also requires the same item_ref (ablation).")
+        if name == "detect":
+            q.add_argument("--persist", action="store_true", help="Write the detections to simulation.sim_detections (for BI).")
         if name == "evaluate":
             q.add_argument("--seeds", type=int, default=10, help="Number of consecutive seeds to evaluate.")
             q.add_argument("--first-seed", type=int, default=1)
@@ -356,6 +420,28 @@ def build_parser() -> argparse.ArgumentParser:
     sp = sub.add_parser("verify-recon", help="Check the dbt reconciliation against an independent CSV/Decimal implementation.")
     data_dir_arg(sp)
     sp.set_defaults(func=cmd_verify_recon)
+
+    sp = sub.add_parser("dashboards", help="Metabase dashboard assets (questions, metrics, layouts).")
+    dsub2 = sp.add_subparsers(dest="dash_command", required=True)
+    v = dsub2.add_parser("validate", help="Validate the assets (static); --run-sql also executes every question against the database.")
+    v.add_argument("--run-sql", action="store_true")
+    v.add_argument("--only", nargs="+", metavar="QUESTION_ID")
+    v.add_argument("--verbose-results", action="store_true")
+    iv = dsub2.add_parser("inventory", help="Write docs/dashboard_inventory.md and docs/metric_glossary.md from the assets.")
+    iv.add_argument("--check", action="store_true", help="Do not write; exit 1 if stale.")
+    pv = dsub2.add_parser("provision", help="EXPERIMENTAL, NOT TESTED against a live Metabase: create collection, questions and dashboards via the REST API.")
+    pv.add_argument("--url", default="http://localhost:3000")
+    pv.add_argument("--user", help="Metabase admin e-mail (or env METABASE_USER).")
+    pv.add_argument("--password", help="Metabase admin password (or env METABASE_PASSWORD). Prefer the env var.")
+    pv.add_argument("--database-name", default="BlackBox warehouse")
+    pv.add_argument("--db-host", default="postgres", help="Host as seen FROM the Metabase container (compose service name).")
+    pv.add_argument("--db-port", type=int, default=5432)
+    pv.add_argument("--db-name", default="blackbox")
+    pv.add_argument("--reader-user", default=None, help="Read-only role (default env METABASE_READER_USER or metabase_reader).")
+    pv.add_argument("--collection", default="Project BlackBox")
+    pv.add_argument("--apply", action="store_true", help="Actually call the API. Without it, only write the payloads (dry run).")
+    pv.add_argument("--payload-dir", default=None, help="Where dry-run payload JSON is written (default <reports>/metabase_payloads).")
+    sp.set_defaults(func=cmd_dashboards)
 
     sp = sub.add_parser("docs", help="Generate docs from the source registry.")
     dg = sp.add_subparsers(dest="docs_command", required=True)

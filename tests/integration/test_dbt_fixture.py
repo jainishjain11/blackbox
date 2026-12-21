@@ -110,3 +110,114 @@ def test_investigations_run_cleanly_and_simulation_ones_skip(built):
     assert len(sim) == 3 and all(by[i].status == "SKIPPED" for i in sim)
     assert by["03_01_reconciliation_status_summary"].row_count == 3   # fixture has 3 distinct statuses: reconciled, items_without_payment, no_items_no_payments
     assert by["07_03_days_between_purchases"].row_count == 1          # regression: no repeat purchases must not divide by zero
+
+
+# =====================================================================================================================
+# Phase 3: new marts, dashboard SQL against the fixture database, simulation persistence
+# =====================================================================================================================
+from blackbox.dashboards import model as DM
+from blackbox.simulation.config import SimConfig
+from blackbox.simulation.db import load_ledger
+from blackbox.simulation.detection import DetectionParams, run_rules
+from blackbox.simulation.evaluation import evaluate_seeds
+from blackbox.simulation.generator import generate_ledger
+from blackbox.simulation.persist import persist_detections, persist_evaluation
+
+
+def _dbt(pg_settings, tmp_path, *args):
+    d = pg_settings.db
+    env = {**os.environ, "POSTGRES_HOST": d.host, "POSTGRES_PORT": str(d.port), "POSTGRES_USER": d.user,
+           "POSTGRES_PASSWORD": d.password, "POSTGRES_DB": d.dbname}
+    return subprocess.run([DBT, *args, "--project-dir", str(ROOT / "dbt"), "--profiles-dir", str(ROOT / "dbt"),
+                           "--target-path", str(tmp_path / "t"), "--log-path", str(tmp_path / "l"), "--no-use-colors"],
+                          env=env, capture_output=True, text=True, timeout=280)
+
+
+def test_monthly_kpis_equal_hand_derived_fixture_totals(built):
+    conn, _ = built
+    r = q(conn, """select sum(orders), sum(item_value_brl), sum(freight_value_brl), sum(payments_recorded_brl), sum(reconcilable_orders),
+                          sum(reconciled_orders), sum(items_without_payment_orders), sum(items_without_payment_amount_brl),
+                          sum(no_items_no_payments_orders), sum(canceled_orders), sum(unavailable_orders), sum(on_time_eligible_orders), sum(late_orders)
+                   from marts.mart_monthly_kpis""")[0]
+    assert [str(x) for x in r] == ["5", "305.90", "42.60", "295.50", "3", "3", "1", "53.00", "1", "1", "1", "2", "0"]
+    assert q(conn, "select count(*) from (select purchase_month, customer_state from marts.mart_monthly_kpis group by 1, 2 having count(*) > 1) t")[0][0] == 0
+
+
+def test_findings_mart_on_fixture_is_exactly_the_designed_exception(built):
+    conn, _ = built
+    rows = q(conn, "select order_id, rule_id, finding_type, severity, amount_at_issue_brl, evidence_class, explanation, recommended_check, source_investigation_id "
+                   "from marts.mart_leakage_findings")
+    assert len(rows) == 1                                     # o004: items (45.90 + 7.10 = 53.00) but no payment rows; nothing else is wrong
+    oid, rule, ftype, sev, amt, ev, expl, rec, src = rows[0]
+    assert (oid, rule, ftype, sev, str(amt), ev) == ("o004", "RECON-NO-PAYMENT", "items_without_payment_rows", "medium", "53.00", "observed")
+    assert "53.00 BRL" in expl and "'canceled'" in expl and rec and src == "02_03_orders_without_items_or_payments"
+
+
+def test_seller_peer_comparison_never_compares_tiny_samples(built):
+    conn, _ = built
+    st = dict(q(conn, "select seller_id, comparison_status from marts.mart_seller_peer_comparison"))
+    assert st == {"s001": "insufficient_sample", "s002": "insufficient_sample"}
+    assert q(conn, "select count(*) from marts.mart_seller_peer_comparison where cancellation_gap_pp is not null")[0][0] == 0
+
+
+def test_every_dashboard_question_runs_on_the_fixture_database(built):
+    conn, _ = built
+    reg = DM.load_registry(ROOT / "metabase")
+    results = DM.run_sql_validation(conn, reg)
+    errors = [r for r in results if r["status"] == "ERROR"]
+    assert errors == [], errors
+    skipped = {r["question"] for r in results if r["status"] == "SKIPPED"}
+    assert {q_ for q_ in reg.questions if q_.startswith("S0")} <= skipped          # no synthetic ledger yet
+    ran = {r["question"] for r in results if r["status"] in ("OK", "EMPTY")}
+    assert {"A01_total_orders", "A13_observed_exposure_table", "C08_late_rate_by_state", "B01_findings_summary"} <= ran
+    a13 = next(r for r in results if r["question"] == "A13_observed_exposure_table" and r["case"] == "no_filters")
+    assert a13["rows"] == 5 and a13["columns"] == ["bucket", "orders", "amount_brl", "evidence_class", "meaning"]
+
+
+def test_dashboard_questions_agree_with_the_marts_they_read(built):
+    """Consistency across dashboards: the KPI tiles, the exposure table and the findings mart give the SAME numbers."""
+    conn, _ = built
+    reg = DM.load_registry(ROOT / "metabase")
+    run = lambda qid: q(conn, DM.render(reg.questions[qid].sql, {}, reg.variables))
+    assert str(run("A01_total_orders")[0][0]) == "5"
+    table = {r[0]: r for r in run("A13_observed_exposure_table")}
+    assert str(table["Items without payment rows"][2]) == "53.00"
+    assert str(table["TOTAL in dispute for reconciliation (NOT a loss)"][2]) == "53.00"
+    assert str(q(conn, "select sum(amount_at_issue_brl) from marts.mart_leakage_findings")[0][0]) == "53.00"
+    est = run("A14_estimate_canceled_potential_value")
+    assert [(r[0], r[1], str(r[2]), r[3]) for r in est] == [("canceled", 1, "53.00", "estimate")]
+
+
+def test_simulation_end_to_end_persistence_dbt_models_and_simulated_questions(built, pg_settings, tmp_path):
+    conn, _ = built
+    cfg = SimConfig(seed=5, n_orders=2500)
+    ledger = generate_ledger(cfg)
+    load_ledger(conn, ledger)
+    results = run_rules(conn, DetectionParams())
+    n = persist_detections(conn, results, seed=5)
+    assert n == sum(len(r.flagged) for r in results.values()) > 0
+    multi = evaluate_seeds(conn, cfg, [5, 6])
+    load_ledger(conn, ledger)                                     # evaluate_seeds leaves its last seed loaded; restore the primary one
+    persist_detections(conn, run_rules(conn, DetectionParams()), seed=5)
+    from blackbox.simulation.evaluation import build_report
+    assert persist_evaluation(conn, build_report(cfg, DetectionParams(), multi)) > 20
+
+    # persisted detections carry NO ground-truth information and every record resolves to an order
+    cols = {r[0] for r in q(conn, "select column_name from information_schema.columns where table_schema='simulation' and table_name='sim_detections'")}
+    assert not any(w in c for c in cols for w in ("label", "truth", "positive", "outcome"))
+    assert q(conn, "select count(*) from simulation.sim_detections where order_id is null or detail = ''")[0][0] == 0
+
+    proc = _dbt(pg_settings, tmp_path, "build", "--select", "tag:simulation")
+    assert proc.returncode == 0 and "ERROR=0" in proc.stdout, proc.stdout[-2500:]
+    assert q(conn, "select count(*) from simulation.sim_findings")[0][0] == n
+    assert q(conn, "select count(*) from simulation.sim_findings where evidence_class <> 'simulated'")[0][0] == 0
+    outcomes = {r[0] for r in q(conn, "select distinct outcome from simulation.sim_findings_evaluated")}
+    assert "true_positive" in outcomes and outcomes <= {"true_positive", "labelled_other_type", "false_positive"}
+
+    reg = DM.load_registry(ROOT / "metabase")
+    res = DM.run_sql_validation(conn, reg, only=[k for k in reg.questions if k.startswith("S0")])
+    assert [r for r in res if r["status"] == "ERROR"] == []
+    # with no filter set every simulated question returns rows; a COMBINATION of sample filters may legitimately be empty
+    assert all(r["status"] == "OK" for r in res if r["case"] == "no_filters"), [r for r in res if r["case"] == "no_filters" and r["status"] != "OK"]
+    s04 = next(r for r in res if r["question"] == "S04_sim_evaluation_metrics")
+    assert s04["rows"] == 7 and s04["columns"][:2] == ["rule", "precision"]          # six rules + the overall row
